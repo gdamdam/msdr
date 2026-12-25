@@ -192,6 +192,8 @@ class DecoderManager:
     async def stop(self) -> None:
         if self._active:
             await self.stop_decoding("shutdown")
+        # Last chance to put back squelch/AGC a failed restore left off.
+        await self._restore_radio()
         if self._band is not None:
             await self.stop_band("shutdown")
         if self._consumer_task is not None and self._consumer_task is not asyncio.current_task():
@@ -225,6 +227,8 @@ class DecoderManager:
             raise DecoderError("decoder feature disabled")
         if self._active:
             await self._stop_decoding_locked("restarted")
+        # Retry a squelch/AGC restore that failed earlier.
+        await self._restore_radio()
 
         settings = self._settings_getter()
         binaries = resolve_binaries(settings.bin_dirs)
@@ -411,23 +415,28 @@ class DecoderManager:
                 warnings.append(reason)
                 unsupported[spec.id] = reason
 
-        squelch = bool(await self._adapter.get("squelch_enable"))
-        self._squelch_was_enabled = squelch
-        if squelch:
-            await self._adapter.set("squelch_enable", False)
-
-        # SDRconnect's AGC re-gains at burst onset, garbling the first
-        # codewords of a POCSAG/FLEX transmission (live test: the first page text
-        # came out garbled, 2 of 6 pages decoded) -- same
-        # disable-while-decoding, restore-on-stop treatment as squelch.
-        agc = await self._adapter.get("agc_enable")
-        agc_enabled = agc if isinstance(agc, bool) else str(agc).lower() == "true"
-        self._agc_was_enabled = agc_enabled
-        if agc_enabled:
-            await self._adapter.set("agc_enable", False)
-
         channels: dict[str, DecodeChannel] = {}
         try:
+            # A value still set here is one whose restore failed: the radio
+            # reads "off" now, but the user's setting was "on".
+            squelch = bool(await self._adapter.get("squelch_enable")) or bool(
+                self._squelch_was_enabled
+            )
+            self._squelch_was_enabled = squelch
+            if squelch:
+                await self._adapter.set("squelch_enable", False)
+
+            # SDRconnect's AGC re-gains at burst onset, garbling the first
+            # codewords of a POCSAG/FLEX transmission (live test: the first page
+            # text came out garbled, 2 of 6 pages decoded) -- same
+            # disable-while-decoding, restore-on-stop treatment as squelch.
+            agc = await self._adapter.get("agc_enable")
+            agc_enabled = agc if isinstance(agc, bool) else str(agc).lower() == "true"
+            agc_enabled = agc_enabled or bool(self._agc_was_enabled)
+            self._agc_was_enabled = agc_enabled
+            if agc_enabled:
+                await self._adapter.set("agc_enable", False)
+
             for spec in specs:
                 try:
                     backend = build_backend(spec, binaries, fax_dir=self._fax_dir)
@@ -497,16 +506,28 @@ class DecoderManager:
             with contextlib.suppress(Exception):
                 await self._stream.stop()
             self._stream = None
-        with contextlib.suppress(Exception):
-            if self._squelch_was_enabled:
-                await self._adapter.set("squelch_enable", True)
-        self._squelch_was_enabled = None
-        with contextlib.suppress(Exception):
-            if self._agc_was_enabled:
-                await self._adapter.set("agc_enable", True)
-        self._agc_was_enabled = None
+        await self._restore_radio()
         self._source = self._source_kind = self._signal_id = None
         self._frequency_hz = self._since = self._rate_estimator = None
+
+    async def _restore_radio(self) -> Exception | None:
+        """Re-enable squelch/AGC if decoding turned them off. A failed set
+        keeps the remembered value so a later stop or start retries it; the
+        first failure is returned for callers that must report it."""
+        failure = None
+        for prop, attr in (
+            ("squelch_enable", "_squelch_was_enabled"),
+            ("agc_enable", "_agc_was_enabled"),
+        ):
+            if getattr(self, attr):
+                try:
+                    await self._adapter.set(prop, True)
+                except Exception as exc:
+                    logger.warning("could not restore %s: %s", prop, type(exc).__name__)
+                    failure = failure or exc
+                    continue
+            setattr(self, attr, None)
+        return failure
 
     async def _start_decoding_iq(
         self,
@@ -565,6 +586,7 @@ class DecoderManager:
 
     async def _stop_decoding_locked(self, reason: str) -> dict:
         if not self._active:
+            await self._restore_radio()
             return self.status()
         self._active = False
         self._last_stop_reason = reason
@@ -590,13 +612,7 @@ class DecoderManager:
                 await self._stream.stop()
                 self._stream = None
 
-            if self._squelch_was_enabled:
-                await self._adapter.set("squelch_enable", True)
-            self._squelch_was_enabled = None
-
-            if self._agc_was_enabled:
-                await self._adapter.set("agc_enable", True)
-            self._agc_was_enabled = None
+        failure = await self._restore_radio()
 
         self._source_kind = None
         self._source = None
@@ -606,6 +622,8 @@ class DecoderManager:
         self._rate_estimator = None
 
         self._publish_status()
+        if failure is not None:
+            raise failure
         return self.status()
 
     async def _stop_single_iq(self) -> None:

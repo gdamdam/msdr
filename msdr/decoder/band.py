@@ -206,12 +206,19 @@ class BandDecoder:
 
     async def start(self) -> None:
         self._stream = self._iq_stream_factory()
-        await self._stream.start()
-        await self._stream.enable(True)
-        self._since = self._clock()
+        try:
+            await self._stream.start()
+            await self._stream.enable(True)
+            self._since = self._clock()
 
-        for frequency_hz, signal_id, mem_decoders in self._memories:
-            await self._add_memory_channel(frequency_hz, signal_id, mem_decoders)
+            for frequency_hz, signal_id, mem_decoders in self._memories:
+                await self._add_memory_channel(frequency_hz, signal_id, mem_decoders)
+        except BaseException:
+            # Callers drop a band that failed to start, so nobody else would
+            # release its stream and decoder processes.
+            with contextlib.suppress(Exception):
+                await self.stop()
+            raise
 
         self._reader_task = asyncio.create_task(self._read_frames())
         self._pump_task = asyncio.create_task(self._pump())
@@ -561,7 +568,17 @@ class BandDecoder:
                 backend = build_backend(
                     spec, self._binaries, calls_dir=self._calls_dir, fax_dir=self._fax_dir
                 )
-                await backend.start()
+                try:
+                    await backend.start()
+                except DecoderError:
+                    raise
+                except BaseException:
+                    # The channel is not in _channels yet, so stop() cannot
+                    # reach this half-started backend or its earlier siblings.
+                    with contextlib.suppress(Exception):
+                        await backend.stop()
+                        await self._stop_channel(channel)
+                    raise
             except DecoderError as exc:
                 if channel.error is None:
                     channel.error = str(exc)

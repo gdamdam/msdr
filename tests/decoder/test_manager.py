@@ -1289,3 +1289,66 @@ async def test_failed_stream_start_restores_squelch_and_agc_and_stops_backends(
         assert backends
     finally:
         await manager.stop()
+
+
+@pytest.mark.asyncio
+async def test_failed_restore_is_retried_and_keeps_original_values(
+    monkeypatch, adapter, stream, repo, confirmed, published, settings
+):
+    adapter.props.update(squelch_enable=True, agc_enable=True)
+    manager, _backends = _make_manager(
+        monkeypatch,
+        adapter=adapter,
+        stream=stream,
+        repo=repo,
+        confirmed=confirmed,
+        published=published,
+        settings=settings,
+    )
+    original_set = adapter.set
+
+    async def fail_squelch(prop, value):
+        if prop == "squelch_enable" and value is True:
+            raise ConnectionError("radio gone")
+        await original_set(prop, value)
+
+    await manager.start_decoding(["pocsag"], 152_840_000, "manual")
+    adapter.set = fail_squelch
+    with pytest.raises(ConnectionError):
+        await manager.stop_decoding("user")
+    assert adapter.props["agc_enable"] is True
+    assert manager.status()["source_kind"] is None
+
+    # A start while the radio still refuses must not record "off".
+    await manager.start_decoding(["pocsag"], 152_840_000, "manual")
+    adapter.set = original_set
+    await manager.stop_decoding("user")
+    assert adapter.props["squelch_enable"] is True
+    assert adapter.props["agc_enable"] is True
+
+
+@pytest.mark.asyncio
+async def test_failed_agc_read_on_start_restores_squelch(
+    monkeypatch, adapter, stream, repo, confirmed, published, settings
+):
+    adapter.props["squelch_enable"] = True
+    manager, _backends = _make_manager(
+        monkeypatch,
+        adapter=adapter,
+        stream=stream,
+        repo=repo,
+        confirmed=confirmed,
+        published=published,
+        settings=settings,
+    )
+    original_get = adapter.get
+
+    async def fail_agc(prop):
+        if prop == "agc_enable":
+            raise TimeoutError
+        return await original_get(prop)
+
+    adapter.get = fail_agc
+    with pytest.raises(TimeoutError):
+        await manager.start_decoding(["pocsag"], 152_840_000, "manual")
+    assert adapter.props["squelch_enable"] is True

@@ -760,3 +760,24 @@ async def test_pump_survives_a_frame_that_raises(monkeypatch):
         assert not band._pump_task.done()
     finally:
         await band.stop()
+
+
+@pytest.mark.asyncio
+async def test_failed_start_releases_stream_and_decoders(monkeypatch):
+    band, stream, backends, _events, _statuses = _make_band(
+        monkeypatch,
+        memories=[(CENTER_HZ - 12_500, "a", []), (CENTER_HZ + 12_500, "b", [])],
+    )
+    spawned: list[FakeBandBackend] = []
+
+    async def fail_second(self) -> None:
+        spawned.append(self)
+        if len(spawned) == 2:
+            raise OSError("spawn failed")
+
+    monkeypatch.setattr(FakeBandBackend, "start", fail_second)
+    with pytest.raises(OSError):
+        await band.start()
+    assert [b.stopped for b in spawned] == [True, True]
+    assert not stream.started
+    await band.stop()  # signal_test stops again in its finally
