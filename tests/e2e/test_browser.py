@@ -35,17 +35,27 @@ def _expand_catalog(page: Page) -> None:
     page.wait_for_function("() => document.querySelector('msdr-app')?.state?.connected")
 
 
+def _expect_allocation_details(page: Page):
+    """The § button is named as the band allocation (not a detection) and its
+    popover carries the range · jurisdiction · service line."""
+    button = page.locator("instrument-panel button.frequency-allocation")
+    expect(button).to_have_accessible_name(re.compile("Band allocation"))
+    button.click()
+    popover = page.get_by_role("dialog", name="Band allocation details")
+    expect(popover.locator(".allocation-modal-line")).to_contain_text("MHz · US · AMATEUR")
+    expect(popover).not_to_contain_text("ISS voice downlink")
+    popover.get_by_role("button", name="Close band details").click()
+    expect(popover).to_have_count(0)
+
+
 def test_receiver_does_not_repeat_band_allocation_as_detection(live_app, page: Page):
     page.goto(live_app.base_url)
     panel = page.locator("instrument-panel")
-    # The pill beside the frequency digits is the regulatory allocation
-    # summary; the band-plan channel/application hint ("ISS voice
+    # The § button beside the frequency digits opens the regulatory
+    # allocation summary; the band-plan channel/application hint ("ISS voice
     # downlink") lives separately, in the context strip under the digits --
     # it is never shown as if it were a detection.
-    expect(panel.locator(".frequency-allocation")).to_contain_text("Allocation")
-    expect(panel.locator(".frequency-allocation")).to_have_attribute(
-        "title", re.compile("MHz · US · AMATEUR")
-    )
+    _expect_allocation_details(page)
     hints = panel.locator(".frequency-context-strip .band-plan-hints")
     expect(hints).to_have_attribute("title", re.compile("ISS voice downlink"))
     expect(panel.locator(".detect-readout")).to_have_count(0)
@@ -61,10 +71,7 @@ def test_receiver_separates_catalog_reference_from_band_allocation(live_app, pag
     )
     page.goto(live_app.base_url)
     panel = page.locator("instrument-panel")
-    expect(panel.locator(".frequency-allocation")).to_contain_text("Allocation")
-    expect(panel.locator(".frequency-allocation")).to_have_attribute(
-        "title", re.compile("MHz · US · AMATEUR")
-    )
+    _expect_allocation_details(page)
     hints = panel.locator(".frequency-context-strip .band-plan-hints")
     expect(hints).to_have_attribute("title", re.compile("ISS voice downlink"))
     reference = panel.locator(".detect-readout")
@@ -98,9 +105,15 @@ def test_beacon_monitor_keeps_detailed_tables_collapsed_until_requested(live_app
     expect(monitor.get_by_role('button', name='START NCDXF')).to_be_visible()
     details = monitor.locator('.beacon-detail')
     expect(details).to_have_count(2)
-    expect(details.first.locator('table')).not_to_be_visible()
+    # Schedule + 24-hour activity share the first disclosure, hits the second.
+    tables = monitor.locator('.beacon-detail table')
+    for table in tables.all():
+        expect(table).to_be_hidden()
+    first = details.first.locator('table')
+    expect(first).to_have_count(2)
     details.first.locator('summary').click()
-    expect(details.first.locator('table')).to_be_visible()
+    for table in first.all():
+        expect(table).to_be_visible()
 
 
 def test_catalog_star_creates_memory_that_restores_usb(live_app, page: Page):
@@ -476,7 +489,8 @@ def test_no_section_shell_rail(live_app, page: Page):
 def test_layout_preset_survives_reload(live_app, page: Page):
     page.goto(live_app.base_url)
 
-    # Layout presets are visible in the receiver's tools row.
+    # Layout presets sit in the receiver's ⋯ tools menu.
+    page.get_by_title("More tools").click()
     page.get_by_title("Layout presets").click()
     with page.expect_response(_settings_patch):
         page.get_by_role("button", name="LISTENING", exact=True).click()
@@ -493,8 +507,9 @@ def test_layout_grip_keyboard_arrow_right_moves_and_survives_reload(live_app, pa
     # in localStorage -- switch it on before the app loads. Listen's own
     # sections (nearby/recent/listen/log/decode) now render through
     # <listen-workbench> outside the draggable grid (app.js's
-    # LISTEN_WORKBENCH_SECTIONS, since 0.31.0), so this exercises Satellites'
-    # grid instead -- its default columns are ["passes"] / ["sky"] / [].
+    # LISTEN_WORKBENCH_SECTIONS), Satellites has a fixed two-pane layout and
+    # the other workspaces' sections default to wide rows, so this turns
+    # Library into a card first -- its grid column is the first one.
     page.add_init_script("localStorage.setItem('msdr.layoutEdit', '1')")
     page.goto(live_app.base_url)
     # _switchWorkspace (app.js) resolves the clicked workspace's layout from
@@ -508,9 +523,11 @@ def test_layout_grip_keyboard_arrow_right_moves_and_survives_reload(live_app, pa
     # wait it out first so the expect_response below can only match the
     # grip move's own PATCH, not race a still-inflight workspace switch.
     with page.expect_response(_settings_patch):
-        page.get_by_role("tab", name="Satellites").click()
+        page.get_by_role("tab", name="Library").click()
+    with page.expect_response(_settings_patch):
+        page.get_by_role("button", name="show Library as a card").click()
 
-    grip = page.locator('[data-section-id="passes"] .grip')
+    grip = page.locator('[data-section-id="library"] .grip')
     grip.focus()
     with page.expect_response(_settings_patch):
         grip.press("ArrowRight")
@@ -520,16 +537,16 @@ def test_layout_grip_keyboard_arrow_right_moves_and_survives_reload(live_app, pa
     # also requires document.hasFocus(), which headless Chromium may not
     # report even though the right element holds focus.
     page.wait_for_function(
-        """() => document.activeElement?.matches('[data-section-id="passes"] .grip')"""
+        """() => document.activeElement?.matches('[data-section-id="library"] .grip')"""
     )
 
     page.reload()
     page.wait_for_function("() => document.querySelector('msdr-app')?.settings")
-    page.get_by_role("tab", name="Satellites").click()
+    page.get_by_role("tab", name="Library").click()
     # The first render uses the default layout until GET /api/settings lands,
     # so wait for the saved one rather than reading the columns immediately.
     first_in_col2 = page.locator(".section-shell-col").nth(1).locator(".section-shell").first
-    expect(first_in_col2).to_have_attribute("data-section-id", "passes")
+    expect(first_in_col2).to_have_attribute("data-section-id", "library")
 
 
 # --- v0.9.0 direct tuning controls ------------------------------------------

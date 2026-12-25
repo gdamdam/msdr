@@ -119,7 +119,7 @@ def test_remote_id_discover_tab_shows_live_uas_table(live_app, page: Page):
     _seed_tracker(live_app)
     page.goto(live_app.base_url)
     page.get_by_role("tab", name="Discover").click()
-    page.get_by_role("button", name="Remote ID", exact=True).click()
+    page.get_by_role("tab", name="Remote ID", exact=True).click()
 
     view = page.locator("remoteid-view")
     expect(view).to_be_visible()

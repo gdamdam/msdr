@@ -72,17 +72,17 @@ def test_every_workspace_has_valid_control_semantics(live_app, page: Page):
         """() => window.dispatchEvent(new CustomEvent("signal-open",
               {detail: {frequency_hz: 145787500}, bubbles: true}))"""
     )
-    expect(page.locator("signal-panel")).to_be_visible()
+    # The other <signal-panel> is the closed ⓘ frequency-details one.
+    expect(page.locator(".app-body signal-panel")).to_be_visible()
     page.wait_for_timeout(300)
     found += _problems(page, "signal-panel")
 
     # Allocation details dialog (the 0.55.1 regression lived here).
     toggle = page.locator("allocation-summary .allocation-toggle").first
-    if toggle.count():
-        toggle.click()
-        expect(page.locator("dialog.allocation-modal[open]")).to_be_visible()
-        found += _problems(page, "allocation-modal")
-        page.keyboard.press("Escape")
+    toggle.click()
+    expect(page.locator("dialog.allocation-modal[open]")).to_be_visible()
+    found += _problems(page, "allocation-modal")
+    page.keyboard.press("Escape")
 
     # Setup drawer.
     page.get_by_title("Setup (,)").click()

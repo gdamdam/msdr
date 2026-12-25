@@ -2,6 +2,7 @@
 wifi.md), driven only by tests/wifi/fake_helper.py via settings.wifi.
 helper_command -- never the real adapter or msdr-wifi-capture binary."""
 
+import re
 import sys
 from pathlib import Path
 
@@ -24,7 +25,7 @@ def test_wifi_enable_start_discover_select_stop(live_app, page):
 
     page.goto(live_app.base_url)
     page.get_by_role("tab", name="Discover").click()
-    page.get_by_role("button", name="Wi-Fi").click()
+    page.get_by_role("tab", name="Wi-Fi", exact=True).click()
 
     wifi_view = page.locator("wifi-view")
     expect(wifi_view).to_be_visible()
@@ -36,7 +37,9 @@ def test_wifi_enable_start_discover_select_stop(live_app, page):
 
     rows = wifi_view.locator(".wifi-table tbody tr")
     expect(rows.first).to_be_visible(timeout=10000)
-    first_bssid = rows.first.locator("td.mono").inner_text()
+    # The cell also carries a vendor line ("locally administered") under the MAC.
+    first_bssid = rows.first.locator("td.mono").inner_text().split()[0]
+    assert re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", first_bssid)
 
     rows.first.click()
     detail = wifi_view.locator("aside.wifi-detail")
@@ -46,7 +49,7 @@ def test_wifi_enable_start_discover_select_stop(live_app, page):
     expect(detail.locator("details.wifi-ies > summary")).to_be_visible()
 
     # Clear empties the list while capture keeps running; rows come back.
-    wifi_view.get_by_role("button", name="Clear list").click()
+    wifi_view.get_by_role("button", name="Clear networks").click()
     expect(detail).to_have_count(0)
     expect(rows.first).to_be_visible(timeout=10000)
 

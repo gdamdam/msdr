@@ -23,6 +23,8 @@ def test_vehicle_tracks_are_distinct_and_details_follow_selected_marker(live_app
     }""")
     view = page.locator("discover-map")
     expect(view.locator("path.reception-track")).to_have_count(2)
+    # Vehicle name labels are hidden (hover only) until this is unchecked.
+    view.get_by_role("checkbox", name="Hide labels").uncheck()
     view.get_by_role("button", name="Details for FLIGHT42").click()
     card = view.locator(".vehicle-map-card")
     expect(card).to_contain_text("FLIGHT42")
@@ -69,13 +71,14 @@ def test_band_scan_span_initially_matches_receiver_rate(live_app, page):
     expect(listening).to_have_value("10")
     preset.select_option("30")
     expect(listening).to_have_value("30")
-    expect(listening).to_have_attribute("readonly", "")
-    preset.select_option("custom")
-    expect(listening).not_to_have_attribute("readonly", "")
+    # Stepping or typing works straight from a preset and switches it to Custom.
     survey.get_by_role("button", name="Longer listening time").click()
     expect(listening).to_have_value("31")
+    expect(preset).to_have_value("custom")
+    preset.select_option("30")
     listening.fill("45")
     expect(preset).to_have_value("custom")
+    expect(listening).to_have_value("45")
 
 
 def test_saved_vehicle_history_survives_live_event_window(live_app, page):
@@ -98,6 +101,7 @@ def test_saved_vehicle_history_survives_live_event_window(live_app, page):
     expect(view.locator("path.reception-track")).to_have_count(1)
     page.evaluate("document.querySelector('msdr-app').decodeEvents = []")
     expect(view.locator("path.reception-track")).to_have_count(1)
+    view.get_by_role("checkbox", name="Hide labels").uncheck()
     view.get_by_role("button", name="Details for 987654321").click()
     expect(view.locator(".vehicle-map-card")).to_contain_text("3 position fixes")
     page.get_by_role("button", name="Clear map").click()
@@ -133,8 +137,10 @@ def test_active_decode_controls_stay_within_sidebar(live_app, page):
       await document.querySelector('.survey-first-sidebar decode-deck').updateComplete;
     }""")
     header = deck.locator(".scanner-deck-line").first
-    expect(header.locator(".decode-identifiers")).to_have_text("ADSB")
+    channel = deck.locator(".scanner-deck-controls").first
+    expect(channel.locator(".decode-identifiers")).to_have_text("ADSB")
     expect(header).not_to_contain_text("1090.000000")
+    expect(channel).not_to_contain_text("1090.000000")
     messages = header.get_by_role("button", name="All decoded messages")
     expect(messages).to_be_visible()
     label_box = header.locator(".label").bounding_box()
@@ -144,6 +150,6 @@ def test_active_decode_controls_stay_within_sidebar(live_app, page):
     expect(deck.locator('button[title="Collapse"]')).to_have_count(0)
     panel_box = deck.locator(".scanner-deck").bounding_box()
     assert panel_box
-    for button in header.locator("button").all():
+    for button in [*header.locator("button").all(), *channel.locator("button").all()]:
         box = button.bounding_box()
         assert box and box["x"] + box["width"] <= panel_box["x"] + panel_box["width"] + 1

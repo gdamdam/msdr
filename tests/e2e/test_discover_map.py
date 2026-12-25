@@ -63,9 +63,15 @@ def _seed(page: Page, live_app) -> None:
     expect(page.locator("discover-map .geo-summary")).to_contain_text("5 positioned / 7 rows")
 
 
+def _show_labels(page: Page) -> None:
+    # Vehicle name labels are hidden (hover only) until this is unchecked.
+    page.get_by_role("checkbox", name="Hide labels").uncheck()
+
+
 def test_discover_map_table_linked_selection_filters_integrity_and_tune(live_app, page: Page):
     page.set_viewport_size({"width": 1280, "height": 900})
     _seed(page, live_app)
+    _show_labels(page)
     map_view = page.locator("discover-map")
     # Unknown direction still shows the vehicle type, explicitly marked unknown.
     expect(map_view.locator(".leaflet-overlay-pane path.leaflet-interactive")).to_have_count(3)
@@ -82,7 +88,7 @@ def test_discover_map_table_linked_selection_filters_integrity_and_tune(live_app
     expect(map_view.get_by_label("Selected map evidence")).to_be_visible()
     page.screenshot(path="/tmp/msdr-map.png", full_page=True)
     page.get_by_role("tab", name="Discover").click()
-    page.get_by_role("button", name="Saved signals / decodes", exact=True).click()
+    page.get_by_role("tab", name="Saved signals / decodes", exact=True).click()
     expect(map_view.locator("tr.selected")).to_have_count(1)
     expect(map_view.get_by_label("Selected map evidence")).to_contain_text("TEST42")
 
@@ -113,7 +119,7 @@ def test_discover_map_table_linked_selection_filters_integrity_and_tune(live_app
       app.addEventListener('tune-signal', e => window.__tuneEvents.push(e.detail));
     }""")
     page.get_by_role("tab", name="Discover").click()
-    page.get_by_role("button", name="Saved signals / decodes", exact=True).click()
+    page.get_by_role("tab", name="Saved signals / decodes", exact=True).click()
     map_view.get_by_role("button", name="Harbor station").click()
     map_view.locator("tr.selected").get_by_role("button", name="Tune").click()
     assert page.evaluate("window.__tuneEvents.length") == 1
@@ -129,7 +135,7 @@ def test_clear_map_keeps_old_points_hidden_through_refresh_without_erasing_table
     page.get_by_role("button", name="Clear map").click()
     expect(map_view.locator(".geo-summary")).to_contain_text("0 positioned / 0 rows")
     page.get_by_role("tab", name="Discover").click()
-    page.get_by_role("button", name="Saved signals / decodes", exact=True).click()
+    page.get_by_role("tab", name="Saved signals / decodes", exact=True).click()
     expect(map_view.locator(".geo-table tbody tr")).to_have_count(7)
     page.route("**/api/decoder/events*", lambda route: route.fulfill(json=EVENTS))
     page.route("**/api/signals", lambda route: route.fulfill(json=[{
@@ -192,7 +198,7 @@ def test_discover_map_responsive_without_document_overflow(live_app, page: Page,
     _seed(page, live_app)
     expect(page.locator("discover-map .discover-map-canvas")).to_be_visible()
     page.get_by_role("tab", name="Discover").click()
-    page.get_by_role("button", name="Saved signals / decodes", exact=True).click()
+    page.get_by_role("tab", name="Saved signals / decodes", exact=True).click()
     expect(page.locator("discover-map .geo-table")).to_be_visible()
     dimensions = page.evaluate("""() => ({
       body: document.body.scrollWidth,
@@ -233,6 +239,7 @@ def test_map_corner_resize_updates_map_and_can_reset(live_app, page: Page):
 
 def test_vehicle_label_hover_details_and_external_lookups(live_app, page: Page):
     _seed(page, live_app)
+    _show_labels(page)
     page.evaluate("""() => {
       const app = document.querySelector('msdr-app'), ts = Date.now() / 1000;
       app.decodeEvents = [
@@ -297,6 +304,7 @@ def test_vehicle_label_hover_details_and_external_lookups(live_app, page: Page):
 
 def test_vehicle_hover_survives_map_redraw_and_has_leave_grace(live_app, page: Page):
     _seed(page, live_app)
+    _show_labels(page)
     page.evaluate("""() => {
       const app = document.querySelector('msdr-app'), ts = Date.now() / 1000;
       app.decodeEvents = [{id:'air-hover', ts, decoder:'adsb', frequency_hz:1090000000,
@@ -328,6 +336,7 @@ def test_vehicle_hover_survives_map_redraw_and_has_leave_grace(live_app, page: P
 
 def test_aircraft_hover_flightaware_link_is_clickable(live_app, page: Page):
     _seed(page, live_app)
+    _show_labels(page)
     page.evaluate("""() => {
       const app = document.querySelector('msdr-app'), ts = Date.now() / 1000;
       app.decodeEvents = [{id:'air-search', ts, decoder:'adsb', frequency_hz:1090000000,
@@ -353,6 +362,7 @@ def test_aircraft_hover_flightaware_link_is_clickable(live_app, page: Page):
 
 def test_vehicle_hover_stays_inside_map_at_each_corner_and_after_resize(live_app, page: Page):
     _seed(page, live_app)
+    _show_labels(page)
     page.evaluate("""() => {
       const app = document.querySelector('msdr-app'), ts = Date.now() / 1000;
       app.decodeEvents = [{id:'air-edge', ts, decoder:'adsb', frequency_hz:1090000000,

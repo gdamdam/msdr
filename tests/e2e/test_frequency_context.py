@@ -26,12 +26,16 @@ def test_saved_frequency_and_allocation_near_readout_and_inspector(live_app, pag
     expect(saved).to_contain_text('My aircraft receiver')
     expect(saved).to_contain_text('★ Favorite')
     expect(saved).to_contain_text('RAW')
-    # The pill beside the digits is a labelled "Allocation" chip carrying the
-    # regulatory summary in its title; the band-plan strip shows the top
+    # The "§" button beside the digits opens the regulatory allocation in a
+    # details popover; the band-plan strip shows the top
     # channel/application hint, with every hint ("Aviation radionavigation
     # (DME / transponders)") in its title.
     allocation = page.locator('instrument-panel button.frequency-allocation')
-    expect(allocation).to_have_attribute('title', re.compile('AERONAUTICAL RADIONAVIGATION'))
+    details = page.get_by_role('dialog', name='Band allocation details')
+    allocation.click()
+    expect(details).to_contain_text('AERONAUTICAL RADIONAVIGATION')
+    page.keyboard.press('Escape')
+    expect(details).to_have_count(0)
     hints = page.locator('instrument-panel .frequency-context-strip .band-plan-hints')
     expect(hints).to_have_attribute(
         'title', re.compile(re.escape('Aviation radionavigation (DME / transponders)'))
@@ -48,9 +52,10 @@ def test_saved_frequency_and_allocation_near_readout_and_inspector(live_app, pag
     )
     assert response.ok
     expect(saved).to_have_count(0)
-    expect(allocation).to_have_attribute('title', re.compile('AMATEUR'))
     expect(hints).to_contain_text('2 m calling')
     expect(hints).to_have_attribute('title', re.compile('Amateur radio'))
+    allocation.click()
+    expect(details).to_contain_text('AMATEUR')
 
 
 def test_measured_signal_shows_nearby_saved_channel_without_claiming_identity(live_app, page: Page):

@@ -339,7 +339,7 @@ def test_survey_step_buttons_move_half_sampled_span(live_app, page: Page):
     # step-size readout instead.
     expect(left).to_have_attribute('title', 'Move survey center left by 3.000 MHz (50% overlap)')
     expect(right).to_have_attribute('title', 'Move survey center right by 3.000 MHz (50% overlap)')
-    expect(step_group.locator('.survey-step-size')).to_contain_text('Center · step 3.000 MHz')
+    expect(step_group.locator('.survey-step-size')).to_contain_text('step 3.000 MHz')
     center = step_group.get_by_role('textbox', name='Survey center frequency (MHz)')
     expect(center).to_have_value('162.000000')
     expect(view.get_by_role('textbox', name='Survey center frequency (MHz)')).to_have_count(1)

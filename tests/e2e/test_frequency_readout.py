@@ -31,7 +31,8 @@ def test_mhz_render_and_digit_step(live_app, page, hz, text, first_place):
     page.mouse.click(bounds['x'] + bounds['width'] * (len(text) - 0.5) / len(text),
                      bounds['y'] + bounds['height'] / 4)
     page.wait_for_function('hz => window.testTune === hz', arg=hz + 1)
-    component.get_by_role('button', name='Enter frequency').click()
+    # Typed entry opens by double-clicking the digits (no separate button).
+    component.locator('.seg-readout').dblclick()
     field = component.locator('input')
     field.fill('160.000')
     field.press('Enter')

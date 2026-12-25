@@ -14,11 +14,11 @@ def test_long_hover_help_and_existing_hover_ownership(live_app, page):
     tab.hover()
     expect(tip).to_be_hidden()
     expect(tip).to_be_visible(timeout=2000)
-    expect(tip).to_contain_text("Survey live spectrum")
+    expect(tip).to_contain_text("Find what's on the air")
     page.locator(".workspace-tab[data-workspace='listen']").hover()
     expect(tip).to_be_hidden()
     expect(tip).to_be_visible(timeout=2000)
-    expect(tip).to_contain_text("saved and nearby channels")
+    expect(tip).to_contain_text("Tune and listen")
 
     # The canvas already uses pointer hover to inspect spectrum positions.
     canvas = page.locator("survey-view canvas.survey-canvas").first

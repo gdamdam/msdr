@@ -4,6 +4,7 @@ waiting on real capture -- viewing this tab only reads history, it never
 starts or stops reception, so there is nothing to drive through the fake
 helper here (contrast tests/e2e/test_wifi.py, which does start capture)."""
 
+import re
 import time
 
 import pytest
@@ -33,7 +34,7 @@ def test_activity_tab_renders_seeded_heatmap(live_app, page, tmp_path):
 
     page.goto(live_app.base_url)
     page.get_by_role("tab", name="Discover").click()
-    page.get_by_role("button", name="Wi-Fi").click()
+    page.get_by_role("tab", name="Wi-Fi", exact=True).click()
     wifi_view = page.locator("wifi-view")
     expect(wifi_view).to_be_visible()
 
@@ -42,7 +43,10 @@ def test_activity_tab_renders_seeded_heatmap(live_app, page, tmp_path):
     expect(chart).to_be_visible()
     expect(chart.locator("svg")).to_be_visible(timeout=10000)
     expect(chart.locator("rect.wifi-activity-cell").first).to_be_visible(timeout=10000)
-    expect(wifi_view.locator(".wifi-activity-sentence")).to_contain_text("not measured RF spectrum")
+    # The disclaimer lives in the "?" help mark beside the controls (docs/wifi.md).
+    help_mark = wifi_view.get_by_role("note", name="What this shows")
+    expect(help_mark).to_be_visible()
+    expect(help_mark).to_have_attribute("title", re.compile("not measured RF spectrum"))
     expect(wifi_view.locator(".wifi-activity-key")).to_contain_text("hatched")
 
     page.screenshot(path=str(screenshot))

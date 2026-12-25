@@ -13,7 +13,9 @@ def test_listen_workbench_tabs_keep_existing_rows_and_keyboard_navigation(live_a
     page.goto(live_app.base_url)
 
     tabs = page.get_by_role("tablist", name="Listen views")
-    expect(tabs.get_by_role("tab")).to_have_count(5)
+    expect(tabs.get_by_role("tab")).to_have_text(
+        ["Recent", "Favorites", "Nearby", "Suggestions", "Watch", "Log"]
+    )
     expect(tabs.get_by_role("tab", name="Recent")).to_have_attribute("aria-selected", "true")
 
     recent_tab = tabs.get_by_role("tab", name="Recent")
@@ -42,7 +44,7 @@ def test_replay_disables_live_strip_and_routes_inspector_tune_to_review(live_app
     page.locator("listen-workbench recent-list .row", has_text="Replay tune target").get_by_title(
         "Signal detail"
     ).click()
-    expect(page.locator("signal-panel")).to_be_visible()
+    expect(page.locator(".app-body signal-panel")).to_be_visible()
     # Wait for the real connection handshake to settle before injecting the
     # virtual replay state below -- otherwise a later backend-pushed "state"
     # message (which knows nothing about this client-only override) can race
@@ -68,11 +70,12 @@ def test_replay_disables_live_strip_and_routes_inspector_tune_to_review(live_app
     )
     expect(page.locator("instrument-panel #mode-select")).to_be_disabled()
     expect(page.locator("instrument-panel #step-up")).to_be_disabled()
-    expect(page.locator("signal-panel").get_by_role("button", name="DECODE")).to_be_disabled()
+    inspector = page.locator(".app-body signal-panel")
+    expect(inspector.get_by_role("button", name="DECODE")).to_be_disabled()
 
     requests = []
     page.on("request", lambda req: requests.append(req.url))
-    page.locator("signal-panel").get_by_role("button", name="TUNE").click()
+    page.locator(".app-body signal-panel").get_by_role("button", name="TUNE").click()
     page.wait_for_timeout(250)
     assert any(url.endswith("/api/review/tune") for url in requests)
     assert not any(url.endswith("/api/tune/frequency") for url in requests)

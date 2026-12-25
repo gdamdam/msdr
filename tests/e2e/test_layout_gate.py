@@ -36,12 +36,13 @@ def test_default_listen_workbench_and_inspector_order(
         """() => window.dispatchEvent(new CustomEvent("signal-open",
               {detail: {frequency_hz: 145787500}, bubbles: true}))"""
     )
-    expect(page.locator("signal-panel")).to_be_visible()
+    expect(page.locator(".app-body signal-panel")).to_be_visible()
     # Measure the strip with its real content: an early read (before the
     # allocation lookup, meter and recorder render) under-reports height.
     panel = page.locator("instrument-panel")
-    expect(panel.locator("button.frequency-allocation")).not_to_have_text(
-        re.compile("Looking up")
+    # The § button carries the lookup state in its title.
+    expect(panel.locator("button.frequency-allocation")).not_to_have_attribute(
+        "title", re.compile("Looking up")
     )
     expect(
         panel.locator(".frequency-context-strip allocation-summary .allocation-open-chart")
@@ -68,7 +69,7 @@ def test_default_listen_workbench_and_inspector_order(
     assert page.locator("signal-panel aside.docked, signal-panel .signal-panel.docked").count() == 1
 
 
-def test_receiver_scanner_uses_its_own_right_column_without_overflow(live_app, page: Page):
+def test_receiver_scanner_sits_below_the_strip_without_overflow(live_app, page: Page):
     page.set_viewport_size({"width": 1280, "height": 800})
     page.goto(live_app.base_url)
     response = page.request.patch(
@@ -78,7 +79,7 @@ def test_receiver_scanner_uses_its_own_right_column_without_overflow(live_app, p
     page.reload()
     panel = page.locator("instrument-panel")
     panel.get_by_role("button", name=re.compile(r"^Channel scan")).click()
-    scanner = panel.locator(".receiver-operations scanner-deck")
+    scanner = panel.locator(".channel-scanner-disclosure scanner-deck")
     expect(scanner).to_be_visible()
     expect(panel.locator(".receiver-primary .strip-recording")).to_have_count(0)
     expect(panel.locator(".receiver-operations .strip-recording")).to_be_visible()
@@ -88,7 +89,7 @@ def test_receiver_scanner_uses_its_own_right_column_without_overflow(live_app, p
       const box = el.getBoundingClientRect();
       const ops = el.querySelector('.receiver-operations').getBoundingClientRect();
       const deck = el.querySelector('scanner-deck .scanner-deck').getBoundingClientRect();
-      return ops.left > box.left && deck.right <= box.right &&
+      return deck.top >= ops.bottom && deck.left >= box.left && deck.right <= box.right &&
         el.scrollWidth <= el.clientWidth;
     }""")
 
@@ -108,11 +109,14 @@ def test_channel_scanner_disclosure_is_compact(live_app, page: Page):
     page.goto(live_app.base_url)
     panel = page.locator("instrument-panel")
     disclosure = panel.locator(".channel-scanner-disclosure")
-    expect(disclosure).to_be_visible()
+    toggle = panel.get_by_role("button", name=re.compile(r"^Channel scan"))
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    expect(disclosure).to_be_hidden()
     features = page.request.get(f"{live_app.base_url}/api/settings").json()["features"]
     assert features["scanner"] is True
     expect(disclosure.locator("scanner-deck")).to_be_hidden()
-    panel.get_by_role("button", name=re.compile(r"^Channel scan")).click()
+    toggle.click()
+    expect(toggle).to_have_attribute("aria-expanded", "true")
     expect(disclosure.locator("scanner-deck")).to_be_visible()
 
 
@@ -142,7 +146,7 @@ def test_discover_band_scan_settings_start_and_focus(live_app, page: Page):
     )
     scan = page.locator("survey-view details.survey-band-scan")
     expect(scan).to_have_attribute("open", "")
-    expect(scan).to_have_class("survey-band-scan band-scan-start-glow")
+    expect(scan.locator("summary").first).to_contain_text("running")
     expect(scan.get_by_label("Start MHz")).to_have_value("145.000")
     expect(scan.get_by_label("End MHz")).to_have_value("146.000")
     expect(scan.get_by_label("Seconds listening per band-scan step")).to_have_value("11")
@@ -157,7 +161,11 @@ def test_discover_band_scan_settings_start_and_focus(live_app, page: Page):
     scan.locator("summary").first.click()
     expect(scan).to_have_attribute("open", "")
     quick.get_by_role("button", name="■ STOP", exact=True).click()
+    # The form stays open after STOP, ready for the next scan.
     expect(quick.get_by_role("button", name="▶ SCAN RANGE", exact=True)).to_be_visible()
+    expect(scan).to_have_attribute("open", "")
+    scan.locator("summary").first.click()
+    expect(quick.get_by_role("button", name="▶ SCAN RANGE", exact=True)).to_be_hidden()
 
 
 def test_primary_tabs_and_listen_height_grip(live_app, page: Page):
@@ -165,11 +173,16 @@ def test_primary_tabs_and_listen_height_grip(live_app, page: Page):
     page.goto(live_app.base_url)
     page.locator(".workspace-tab", has_text="DISCOVER").click()
     primary = page.locator(".workspace-tab.active")
-    secondary = page.locator(".discover-views button[aria-pressed=true]")
+    secondary = page.locator(".discover-views").get_by_role("tab", selected=True)
     expect(primary).to_have_css("font-weight", "700")
-    expect(secondary).to_have_css("font-weight", "700")
+    expect(secondary).to_have_css("font-weight", "400")
     assert primary.evaluate("el => getComputedStyle(el).borderTopWidth") == "1px"
-    assert secondary.evaluate("el => getComputedStyle(el).borderTopWidth") == "0px"
+    # Subviews share the boxed tab style; the selected one takes Discover's colour.
+    assert secondary.evaluate("el => getComputedStyle(el).borderTopWidth") == "1px"
+    idle_tab = page.locator(".discover-views").get_by_role("tab", selected=False).first
+    assert secondary.evaluate("el => getComputedStyle(el).color") != idle_tab.evaluate(
+        "el => getComputedStyle(el).color"
+    )
     selected_color = primary.evaluate("el => getComputedStyle(el).color")
     primary.hover()
     assert primary.evaluate("el => getComputedStyle(el).color") == selected_color
