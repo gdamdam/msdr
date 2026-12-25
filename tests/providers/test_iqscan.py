@@ -1,5 +1,6 @@
 import asyncio
 import json
+from pathlib import Path
 
 import pytest
 
@@ -173,7 +174,7 @@ def _install_fake_subprocess(
         if missing:
             raise FileNotFoundError(args[0])
         if make_scan_dir is not None:
-            make_scan_dir()
+            make_scan_dir(Path(args[args.index("--output") + 1]))
         return _FakeProc(returncode, stderr)
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create_subprocess_exec)
@@ -182,8 +183,7 @@ def _install_fake_subprocess(
 async def test_run_creates_scan_dir_and_job_is_done(tmp_path, monkeypatch):
     calls = []
 
-    def make_scan_dir():
-        scan_dir = tmp_path / "myfile_20260101-120000-000000"
+    def make_scan_dir(scan_dir):
         scan_dir.mkdir()
         (scan_dir / "events.json").write_text(json.dumps({"events": []}))
 
@@ -197,7 +197,7 @@ async def test_run_creates_scan_dir_and_job_is_done(tmp_path, monkeypatch):
     await runner._tasks[job.job_id]
 
     assert job.status == "done"
-    assert job.scan_id == "myfile_20260101-120000-000000"
+    assert job.scan_id.startswith("input_")
     assert job.error is None
 
     argv = calls[0]
@@ -206,7 +206,7 @@ async def test_run_creates_scan_dir_and_job_is_done(tmp_path, monkeypatch):
     # starting with a dash must not be read as a flag).
     assert list(argv[-2:]) == ["--", str(tmp_path / "input.iq")]
     assert "--offline-references" in argv
-    assert argv[argv.index("--output") + 1] == str(tmp_path)
+    assert argv[argv.index("--output") + 1] == str(tmp_path / job.scan_id)
     assert argv[argv.index("--sample-rate") + 1] == "2000000"
     assert argv[argv.index("--center-frequency") + 1] == "100000000"
     assert argv[argv.index("--threshold") + 1] == "6.0"
@@ -442,3 +442,21 @@ async def test_run_redetect_argv_has_no_file_positional(tmp_path, monkeypatch):
     argv = calls[0]
     assert argv[argv.index("--redetect") + 1] == str(tmp_path / "scanA")
     assert "--" not in argv
+
+
+async def test_overlapping_jobs_keep_their_own_results(tmp_path, monkeypatch):
+    async def fake_create_subprocess_exec(*args, **kwargs):
+        out = Path(args[args.index("--output") + 1])
+        out.mkdir()
+        (out / "events.json").write_text(json.dumps({"events": []}))
+        return _FakeProc(0, b"")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create_subprocess_exec)
+    runner = IqScanRunner(bin="iqscan", scan_root=str(tmp_path))
+
+    first = runner.start(str(tmp_path / "first.iq"))
+    second = runner.start(str(tmp_path / "second.iq"))
+    await asyncio.gather(*runner._tasks.values())
+
+    assert first.scan_id.startswith("first_")
+    assert second.scan_id.startswith("second_")

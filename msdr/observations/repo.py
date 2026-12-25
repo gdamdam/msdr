@@ -295,9 +295,11 @@ class ObservationRepo:
         self, frequency_hz: int, tolerance_hz: int, session_id: str
     ) -> Observation | None:
         # `IS ?` so a session-less recorder (session_id None) still finds its
-        # own open observations instead of matching nothing.
+        # own open observations instead of matching nothing. Replay-analysis
+        # rows share the live session but are not live receptions.
         row = self.db.conn.execute(
             "SELECT * FROM observations WHERE closed = 0 AND session_id IS ? "
+            "AND provenance != 'replay decode' "
             f"AND reported_hz BETWEEN ? AND ? {_ORDER} LIMIT 1",
             (session_id, frequency_hz - tolerance_hz, frequency_hz + tolerance_hz),
         ).fetchone()

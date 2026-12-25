@@ -13,7 +13,6 @@ import asyncio
 import contextlib
 import json
 import re
-import time
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import datetime
@@ -220,10 +219,6 @@ _MAX_JOBS = 20
 # offers on/off, so "on" asks for as many clips as iqscan's own --clips
 # default (events beyond this just don't get one).
 _CHANNEL_CLIPS_COUNT = 10
-# mtime slop for "created after started_at" -- tolerates filesystem mtime
-# granularity/clock skew between capturing start_epoch and the subprocess
-# actually creating its output directory.
-_NEW_SCAN_SLOP_S = 1.0
 
 JobStatus = Literal["queued", "running", "done", "failed"]
 
@@ -325,7 +320,12 @@ class IqScanRunner:
         job.status = "running"
         await self._notify(job)
 
-        argv = [self.bin, "--offline-references", "--output", self.scan_root]
+        # iqscan writes straight into --output and refuses an existing one, so
+        # each job names its own result directory (iqscan's default naming).
+        # That also keeps overlapping jobs from picking up each other's result.
+        stem = Path(path if path is not None else redetect).stem.replace("..", "_")
+        out = Path(self.scan_root).expanduser() / f"{stem}_{datetime.now():%Y%m%d-%H%M%S-%f}"
+        argv = [self.bin, "--offline-references", "--output", str(out)]
         if sample_rate is not None:
             argv += ["--sample-rate", str(sample_rate)]
         if center_hz is not None:
@@ -348,9 +348,6 @@ class IqScanRunner:
             # iqscan's argparse.
             argv += ["--", path]
 
-        # Captured before launching so it's never later than the moment the
-        # subprocess -- and hence any result directory it creates -- exists.
-        start_epoch = time.time()
         try:
             proc = await asyncio.create_subprocess_exec(
                 *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
@@ -381,7 +378,7 @@ class IqScanRunner:
             await self._fail(job, tail or f"{self.bin} exited {proc.returncode}")
             return
 
-        job.scan_id = self._find_new_scan(start_epoch)
+        job.scan_id = out.name if (out / "events.json").is_file() else None
         job.status = "done"
         job.finished_at = now_iso()
         await self._notify(job)
@@ -395,21 +392,3 @@ class IqScanRunner:
     async def _notify(self, job: ScanJob) -> None:
         if self._on_status is not None:
             await self._on_status(job.model_dump(mode="json"))
-
-    def _find_new_scan(self, after_epoch: float) -> str | None:
-        """Newest directory under the scan root created after `after_epoch`
-        that contains events.json, or None if there isn't one."""
-        root = Path(self.scan_root).expanduser()
-        if not root.is_dir():
-            return None
-        threshold = after_epoch - _NEW_SCAN_SLOP_S
-        best_name: str | None = None
-        best_mtime = threshold
-        for scan_dir in root.iterdir():
-            if not scan_dir.is_dir() or not (scan_dir / "events.json").is_file():
-                continue
-            mtime = scan_dir.stat().st_mtime
-            if mtime >= best_mtime:
-                best_mtime = mtime
-                best_name = scan_dir.name
-        return best_name

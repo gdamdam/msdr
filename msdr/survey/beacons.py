@@ -353,11 +353,14 @@ class BeaconMonitor:
         """Max of `adapter.get("signal_snr")` sampled at ~1 Hz until `until`,
         ignoring failures (offline/flaky adapter shouldn't cost a slot its hit)."""
         max_snr: float | None = None
-        while True:
+        # Never read at or after `until`: the next beacon is already on air.
+        while self._clock() < until:
             try:
                 value = await self._adapter.get("signal_snr")
             except Exception:  # noqa: BLE001 -- ignored per spec
                 value = None
+            if self._clock() >= until:
+                break  # a slow read that came back in the next slot
             if value is not None:
                 try:
                     value = float(value)  # type: ignore[arg-type]
@@ -365,10 +368,7 @@ class BeaconMonitor:
                     value = None
             if value is not None:
                 max_snr = value if max_snr is None else max(max_snr, value)
-            remaining = until - self._clock()
-            if remaining <= 0:
-                break
-            await self._sleep(min(1.0, remaining))
+            await self._sleep(max(0.0, min(1.0, until - self._clock())))
         return max_snr
 
     def _publish_status(self, *, force: bool = False) -> None:

@@ -1168,3 +1168,32 @@ async def test_replay_seek_without_span_change_resets_tracked_state(
     await survey.stop_replay()
     await survey.stop()
     await hub.stop()
+
+
+async def test_reset_retires_open_labels(adapter, confirmed, settings, published):
+    calls: list[list[dict]] = []
+    hub = SpectrumHub(adapter)
+    survey = _survey(adapter, hub, settings, confirmed, published, on_labels_changed=calls.append)
+
+    survey.clear()
+
+    assert calls == [[]]
+
+
+async def test_overlapping_starts_and_stop_leave_nothing_running(
+    adapter, confirmed, settings, published
+):
+    hub = SpectrumHub(adapter)
+    await hub.start()
+    survey = _survey(adapter, hub, settings, confirmed, published)
+    await survey.start()
+    acquired: list = []
+    acquire = hub.acquire
+    hub.acquire = lambda: acquired.append(1) or acquire()
+
+    await asyncio.gather(survey.start_survey(), survey.start_survey(), survey.stop_survey())
+
+    assert len(acquired) == 1
+    assert survey.status()["active"] is False
+    assert survey._pump_task is None
+    await survey.stop()

@@ -251,6 +251,7 @@ class Survey:
         self._decode_stop = decode_stop
         # observations hook (constructor kwarg or set_on_labels_changed).
         self._on_labels_changed = on_labels_changed
+        self._lifecycle_lock = asyncio.Lock()
         # label_id (= tracker track id) -> {"confirmed": {...},
         # "last_seen_mono": float}. A track outlives quiet gaps by label_ttl_s
         # (120 s), so a bursty signal keeps its confirm between bursts;
@@ -339,7 +340,7 @@ class Survey:
         self._consumer_task = asyncio.create_task(self._consume_state())
 
     async def stop(self) -> None:
-        if self._active:
+        if self._active or self._lifecycle_lock.locked():
             await self.stop_survey()
         if self._replay is not None:
             replay, self._replay = self._replay, None
@@ -463,7 +464,7 @@ class Survey:
         return self.status()
 
     async def _leave_current_source(self) -> None:
-        if self._active:
+        if self._active or self._lifecycle_lock.locked():
             await self.stop_survey()
         # The analyzer is bound to its IQ source; the next start builds a new
         # one from _iq_factory().
@@ -571,6 +572,9 @@ class Survey:
         self._known_track_ids = set()
         self._analyzer_results = []
         self._rds_results = []
+        # Label ids restart too: close the open observations now, or a new
+        # "p0" would attach its claims to the old span's "p0".
+        self._notify_labels_changed([])
         span_known = self._center_hz is not None and self._sample_rate_hz is not None
         if self._analyzer is not None and span_known and not self._retune_blocked:
             # Fire-and-forget like start/stop below: retune is async (rebuilds
@@ -591,6 +595,13 @@ class Survey:
     # -- control ----------------------------------------------------------
 
     async def start_survey(self) -> dict:
+        # _active is only set after several awaits: without the lock two
+        # overlapping starts each create a queue and pump, and a STOP in
+        # between finds nothing to stop.
+        async with self._lifecycle_lock:
+            return await self._start_survey_locked()
+
+    async def _start_survey_locked(self) -> dict:
         if not self._feature_enabled():
             raise SurveyError("survey feature disabled")
         if self._active:
@@ -661,6 +672,10 @@ class Survey:
         return self.status()
 
     async def stop_survey(self) -> dict:
+        async with self._lifecycle_lock:
+            return await self._stop_survey_locked()
+
+    async def _stop_survey_locked(self) -> dict:
         if not self._active:
             return self.status()
         self._active = False

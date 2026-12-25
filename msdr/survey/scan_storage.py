@@ -106,8 +106,42 @@ class BandScanRepo:
         self._pending_lock = threading.Lock()
         if not self._memory and start_writer:
             self._queue = queue.Queue(maxsize=max(1, queue_size))
-            self._thread = threading.Thread(target=self._work, name="msdr-scan-writer", daemon=True)
-            self._thread.start()
+            self._start_writer()
+
+    def _start_writer(self) -> None:
+        self._thread = threading.Thread(target=self._work, name="msdr-scan-writer", daemon=True)
+        self._thread.start()
+
+    def _restart_writer(self) -> None:
+        # A writer error is terminal for that scan (its later writes are
+        # dropped), not for the process. Close first so the old thread drains
+        # its backlog as dropped instead of applying it after the reset.
+        if self._thread is not None and self._thread.is_alive():
+            self._queue.put(("close", ()))
+            self._thread.join()
+        self._queue = queue.Queue(maxsize=self._queue.maxsize)
+        self._error = None
+        self.dropped_writes = 0
+        self._pending_checkpoint = None
+        # The failed scan may not have been able to record its own failure;
+        # a row left 'running' would block report deletion.
+        self.db.conn.execute(
+            "UPDATE survey_band_scans SET state='failed',updated_at=? "
+            "WHERE state IN ('running','paused')",
+            (time.time(),),
+        )
+        self.db.conn.commit()
+        self._start_writer()
+
+    def mark_failed(self, scan_id: str, reason: str) -> None:
+        """Record a failure directly, for when the writer can no longer do it."""
+        self.db.conn.execute(
+            "UPDATE survey_band_scans SET state='failed',updated_at=?,"
+            "payload_json=json_set(COALESCE(NULLIF(payload_json,''),'{}'),"
+            "'$.state','failed','$.failure_reason',?) WHERE id=?",
+            (time.time(), reason, scan_id),
+        )
+        self.db.conn.commit()
 
     def _work(self):
         conn = None
@@ -258,6 +292,8 @@ class BandScanRepo:
         # A new scan starts clean; degraded_reason is sticky only within the
         # scan that caused it, not across every later scan in this process.
         self.degraded_reason = None
+        if self._error is not None and self._queue is not None:
+            self._restart_writer()
         self.db.conn.execute(
             "INSERT INTO survey_band_scans (id,config_json,state,started_at,updated_at) "
             "VALUES (?,?,'running',?,?)",

@@ -8,6 +8,7 @@ failed or stale tunes from being counted as covered spectrum.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 from collections.abc import Callable
 
@@ -137,7 +138,15 @@ class BandScan:
         }
         self._pause.set()
         self._stop.clear()
-        self._save()
+        try:
+            self._save()
+        except Exception as exc:
+            # No task will ever run this scan, so it must not stay 'running'.
+            reason = f"scan storage failed: {exc}"
+            self.current.update(state="failed", failure_reason=reason, ended_at=time.time())
+            with contextlib.suppress(Exception):
+                self.repo.mark_failed(scan_id, reason)
+            raise
         self._task = asyncio.create_task(self._run())
         return self.status()
 
@@ -415,7 +424,9 @@ class BandScan:
                     self._save(force=True)
                     await self.repo.aflush()
                 except Exception:
-                    pass
+                    # The writer is gone; don't leave the row 'running'.
+                    with contextlib.suppress(Exception):
+                        self.repo.mark_failed(current["id"], current["failure_reason"])
             self.publish({"type": "survey_band_scan", "status": self.status()})
 
     def _capture_frame(self, item: dict, state: dict, generation, initial_usable, initial_dsp):

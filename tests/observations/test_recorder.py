@@ -669,3 +669,11 @@ def test_scanner_hit_and_end_session(rec, clock):
     rec.end_session()
     assert all(o.closed for o in rec.repo.list(session_id=sid))
     assert rec.repo.get_session(sid).ended_at == 1_001.0
+
+
+def test_live_decode_does_not_join_replay_analysis_observation(rec):
+    event = {"decoder": "ais", "frequency_hz": 146_520_000}
+    replayed = rec.on_decode_event({**event, "id": "e1", "analysis_run_id": "run1"})
+    live = rec.on_decode_event({**event, "id": "e2", "ts": 1_005.0})
+    assert live != replayed
+    assert rec.repo.get(replayed).end_ts is None

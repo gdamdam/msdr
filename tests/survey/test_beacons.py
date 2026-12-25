@@ -289,3 +289,18 @@ def test_publish_cadence_is_throttled_to_1hz():
     monitor._publish_status()  # >=1s later -- goes through
     assert len(published) == n + 1
     assert published[-1]["type"] == "beacons"
+
+
+async def test_snr_is_never_sampled_at_or_after_the_slot_end():
+    monitor, _repo, _published, clock, _recorder, _settings = make_monitor()
+    sampled_at: list[float] = []
+
+    class TimedAdapter:
+        async def get(self, prop: str):
+            sampled_at.append(clock.now())
+            return 30.0 if clock.now() >= 10.0 else 1.0
+
+    monitor._adapter = TimedAdapter()
+
+    assert await monitor._sample_snr(10.0) == 1.0
+    assert max(sampled_at) < 10.0
