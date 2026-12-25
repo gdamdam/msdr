@@ -112,6 +112,9 @@ class Recorder:
 
         self._recording_dir: Path | None = None
         self._finalizing_dir: Path | None = None
+        # Every merge still running. A slow one can outlive the disarm that
+        # follows a radio stop, so it may overlap the next recording's merge.
+        self._merging: set[Path] = set()
         self._record_started_at: float | None = None
         self._record_started_mono: float | None = None
         self._last_recording: Path | None = None
@@ -167,6 +170,7 @@ class Recorder:
                 not directory.is_dir()
                 or directory == self._recording_dir
                 or directory == self._finalizing_dir
+                or directory in self._merging
             ):
                 continue
             segments = SegmentRing(directory / "segments").closed_segments()
@@ -191,7 +195,11 @@ class Recorder:
         directory = (root / name).resolve()
         if directory.parent != root or not directory.is_dir():
             raise RecorderError("recording not found")
-        if directory == self._recording_dir or self._state in ("recording", "finalizing"):
+        if (
+            directory == self._recording_dir
+            or directory in {d.resolve() for d in self._merging}
+            or self._state in ("recording", "finalizing")
+        ):
             raise RecorderError("stop recording before repairing interrupted recordings")
         if (directory / "recording.json").exists():
             try:
@@ -296,6 +304,9 @@ class Recorder:
         segments_dir = recording_dir / "segments"
 
         async with self._ring_lock:
+            # Another record()/disarm may have run while this one waited.
+            if self._state != "armed":
+                raise RecorderError("not armed")
             self._finish_segment(self._preroll_ring)
             # Exclusive creation is the final guard against collisions across
             # clock rollback, parallel recorders, or repeated timestamps.
@@ -330,6 +341,9 @@ class Recorder:
         if self._state != "recording":
             raise RecorderError("not recording")
         async with self._ring_lock:
+            # The user, the trigger and the limits check can all stop at once.
+            if self._state != "recording":
+                raise RecorderError("not recording")
             self._finish_segment(self._recording_ring)
             self._active_ring = self._preroll_ring  # resume buffering pre-roll immediately
 
@@ -556,11 +570,14 @@ class Recorder:
         if self._state != "recording" or self._record_started_mono is None:
             return
         elapsed = self._monotonic() - self._record_started_mono
-        if elapsed >= self.config.max_recording_s:
-            await self.stop_recording()
-        elif not self._disk_reserve_ok():
-            self._error = "low disk"
-            await self.stop_recording()
+        # Losing the race to another stop is fine; raising here would put the
+        # writer loop, and with it the recorder, into "error".
+        with contextlib.suppress(RecorderError):
+            if elapsed >= self.config.max_recording_s:
+                await self.stop_recording()
+            elif not self._disk_reserve_ok():
+                self._error = "low disk"
+                await self.stop_recording()
 
     # -- internals: arm/disarm -------------------------------------------
 
@@ -607,11 +624,26 @@ class Recorder:
         async with self._ring_lock:
             # Close out whatever segment was open so its sidecar meta is
             # valid; already-closed segments are left untouched on disk.
-            self._finish_segment(self._active_ring)
+            try:
+                self._finish_segment(self._active_ring)
+            except OSError:
+                # Closing flushes, so it can hit the same disk error that got
+                # us here; the state below must still be reached.
+                logger.warning("could not close the open segment", exc_info=True)
             self._active_ring = self._preroll_ring
             self._clear_frame_queue()
+        # The pipeline is gone: a finalize ending later must not report
+        # "armed", and an aborted recording must be offered for recovery.
+        self._armed = False
+        aborted = self._recording_dir is not None
+        self._recording_dir = None
+        self._recording_ring = None
+        self._record_started_at = None
+        self._record_started_mono = None
         self._error = message
         self._set_state("error")
+        if aborted:
+            spawn(self._scan_recoverable_recordings())
 
     async def _disarm(self) -> None:
         self._armed = False
@@ -645,6 +677,7 @@ class Recorder:
         self, recording_dir: Path, start_wall: float | None, end_wall: float,
         recovered: bool = False,
     ) -> None:
+        self._merging.add(recording_dir)
         try:
             segments_dir = recording_dir / "segments"
             segs = SegmentRing(segments_dir).recover_open_segments()
@@ -697,7 +730,8 @@ class Recorder:
                 with contextlib.suppress(OSError):
                     segment.meta_path.unlink(missing_ok=True)
             self._last_recording = recording_dir
-            self._error = None
+            if self._owns_finalizing(recording_dir):
+                self._error = None
         except Exception as exc:
             # Never delete unmerged data on error -- segments stay on disk.
             with contextlib.suppress(OSError):
@@ -705,13 +739,25 @@ class Recorder:
             logger.exception("finalize failed for %s", recording_dir)
             self._error = f"finalize failed: {exc}"
         finally:
-            self._finalize_total = 0
-            self._finalize_done = 0
-            self._finalize_reserve_bytes = 0
-            self._finalizing_dir = None
+            self._merging.discard(recording_dir)
+            if self._finalizing_dir == recording_dir:
+                self._finalize_total = 0
+                self._finalize_done = 0
+                self._finalize_reserve_bytes = 0
             with contextlib.suppress(Exception):
                 self._recoverable_cache = await asyncio.to_thread(self.recoverable_recordings)
-            self._set_state("armed" if self._armed else "off")
+            # Only the finalize the state describes may end it: by now the
+            # recorder can be in "error", disarmed, or on a newer recording.
+            owns = self._owns_finalizing(recording_dir)
+            if self._finalizing_dir == recording_dir:
+                self._finalizing_dir = None
+            if owns:
+                self._set_state("armed" if self._armed else "off")
+            else:
+                self._notify()
+
+    def _owns_finalizing(self, recording_dir: Path) -> bool:
+        return self._state == "finalizing" and self._finalizing_dir == recording_dir
 
     async def _finalize_run(self, recording_dir: Path, idx: int, run_segs: list) -> dict:
         sample_rate = run_segs[0].sample_rate

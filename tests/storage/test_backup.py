@@ -8,7 +8,12 @@ from msdr.contracts.evidence import Claim
 from msdr.library.models import Signal
 from msdr.observations.models import Observation, RecordingReference, Session
 from msdr.observations.repo import ObservationRepo
-from msdr.storage.backup import create_backup, create_evidence_bundle, restore_backup
+from msdr.storage.backup import (
+    _iq_clip,
+    create_backup,
+    create_evidence_bundle,
+    restore_backup,
+)
 from msdr.storage.db import Database
 from msdr.storage.repos import SignalRepo
 
@@ -257,3 +262,26 @@ def test_evidence_bundle_contains_notes_decoder_version_and_bounded_iq(tmp_path,
     assert [a["core:label"] for a in clip_meta["annotations"]] == ["inside"]
     assert exported["iq_clip"]["source_ref_id"]
     assert exported["iq_clip"]["sample_start"] == 2
+
+
+def test_evidence_clip_uses_the_referenced_run(tmp_path, dbs):
+    # Refs count runs from 0; the recorder names its files from run-01.
+    db = dbs()
+    signal = Signal(name="Runs", frequency_hz=10)
+    SignalRepo(db).add(signal)
+    repo = ObservationRepo(db)
+    for number in (1, 2):
+        data = tmp_path / f"run-{number:02d}_1000SPS_10Hz.sigmf-data"
+        data.write_bytes(bytes([number]) * 40)
+        data.with_suffix(".sigmf-meta").write_text(
+            json.dumps({"global": {"core:datatype": "ci16_le", "core:sample_rate": 1000}})
+        )
+    for run_index in (0, 1):
+        obs = repo.add(Observation(signal_id=signal.id))
+        repo.add_ref(
+            RecordingReference(
+                observation_id=obs.id, path=str(tmp_path), name="rec", run_index=run_index
+            )
+        )
+        clip, _meta, _source = _iq_clip(repo, [obs.id], 2)
+        assert clip == bytes([run_index + 1]) * 8

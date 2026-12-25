@@ -424,7 +424,11 @@ def _iq_clip(repo: ObservationRepo, observation_ids: list[str], max_samples: int
             path = Path(ref.path).expanduser()
             if path.is_dir():
                 if ref.run_index is not None:
-                    candidates = sorted(path.glob(f"run-{ref.run_index:02d}_*.sigmf-data"))
+                    # Refs count runs from 0 (timeline order); the recorder
+                    # names its files from run-01.
+                    candidates = sorted(
+                        path.glob(f"run-{ref.run_index + 1:02d}_*.sigmf-data")
+                    )
                 else:
                     candidates = sorted(path.glob("*.sigmf-data"))
             elif path.name.endswith(".sigmf-data"):

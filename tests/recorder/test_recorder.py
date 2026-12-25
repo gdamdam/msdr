@@ -684,3 +684,127 @@ async def test_low_disk_in_writer_disarms_and_keeps_error(tmp_path, stream, monk
     status = rec.status()
     assert status["state"] == "off"  # not "armed" with a dead writer
     assert status["error"] == "low disk"  # finalize must not have cleared it
+
+
+# -- state ownership: overlapping stops, errors and finalizes ------------
+
+
+def _block_merge(monkeypatch):
+    """Hold every segment merge until the returned event is set."""
+    import threading
+
+    from msdr.recorder import recorder as recorder_mod
+
+    release = threading.Event()
+    concat = recorder_mod._concat_segments
+
+    def blocked(*args):
+        release.wait(5)
+        concat(*args)
+
+    monkeypatch.setattr(recorder_mod, "_concat_segments", blocked)
+    return release
+
+
+async def _wait_state(rec: Recorder, state: str) -> None:
+    for _ in range(200):
+        if rec.status()["state"] == state:
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError(f"state is {rec.status()['state']}, expected {state}")
+
+
+async def _wait_merged(rec: Recorder) -> None:
+    for _ in range(200):
+        if not rec._merging:
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("merge did not end")
+
+
+async def test_error_during_finalize_is_not_reported_as_armed(tmp_path, stream, monkeypatch):
+    # The writer dies on low disk while the merge runs; a finalize that then
+    # ended in "armed" showed a recorder that captured nothing.
+    release = _block_merge(monkeypatch)
+    rec = await _armed(RecorderConfig(root=tmp_path, min_free_gb=0), stream)
+    await rec.record()
+    stream.push(50)
+    await asyncio.sleep(0.02)
+    await rec.stop_recording()
+    await asyncio.sleep(0.05)  # the merge is now running, past its own disk check
+    with monkeypatch.context() as m:
+        m.setattr(rec, "_disk_reserve_ok", lambda extra=0: False)
+        stream.push(50)
+        await _wait_state(rec, "error")
+    release.set()
+    await _wait_merged(rec)
+    await asyncio.sleep(0.05)
+    status = rec.status()
+    assert (status["state"], status["armed"], status["error"]) == ("error", False, "low disk")
+    assert status["last_recording"]  # the merge itself still finished
+
+
+async def test_late_finalize_leaves_a_newer_recording_alone(tmp_path, stream, monkeypatch):
+    # A merge that outlives the disarm after a radio stop must not flip the
+    # next recording back to "armed" (STOP then failed with "not recording").
+    release = _block_merge(monkeypatch)
+    rec = await _armed(RecorderConfig(root=tmp_path, min_free_gb=0), stream)
+    await rec.record()
+    stream.push(50)
+    await asyncio.sleep(0.02)
+    await rec.stop_recording()
+    await rec._disarm()  # what _auto_disarm_async does once its wait runs out
+    await rec.arm(True)
+    await rec.record()
+    stream.push(50)
+    await asyncio.sleep(0.02)
+    release.set()
+    await _wait_merged(rec)
+    await asyncio.sleep(0.05)
+    assert rec.status()["state"] == "recording"
+    await rec.stop_recording()
+    await _await_finalize(rec)
+    assert rec.status()["state"] == "armed"
+    assert len(list((tmp_path / "recordings").glob("*/recording.json"))) == 2
+
+
+async def test_failed_recording_is_offered_for_recovery(tmp_path, stream):
+    rec = await _armed(RecorderConfig(root=tmp_path, min_free_gb=0), stream)
+    await rec.record()
+    stream.push(50)
+    await asyncio.sleep(0.02)
+    name = rec._recording_dir.name
+    ring = rec._recording_ring
+
+    def fail(*_):
+        raise OSError("disk gone")
+
+    ring.write = fail
+    close = ring.close_segment
+
+    def close_then_fail():  # close() flushes, so it can fail the same way
+        close()
+        fail()
+
+    ring.close_segment = close_then_fail
+    stream.push(50)
+    await _wait_state(rec, "error")
+    assert [r["name"] for r in rec.recoverable_recordings()] == [name]
+    assert (await rec.repair_recording(name))["verified"] is True
+    # Repairing does not bring the dead capture pipeline back.
+    assert rec.status()["state"] == "off"
+
+
+async def test_overlapping_record_and_stop_run_once(tmp_path, stream):
+    rec = await _armed(RecorderConfig(root=tmp_path, min_free_gb=0), stream)
+    for action, message in ((rec.record, "not armed"), (rec.stop_recording, "not recording")):
+        async with rec._ring_lock:  # both pass the first state check, then wait
+            tasks = [asyncio.create_task(action()) for _ in range(2)]
+            await asyncio.sleep(0.01)
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+        assert isinstance(results[0], dict)
+        assert isinstance(results[1], RecorderError) and str(results[1]) == message
+        assert len(list((tmp_path / "recordings").iterdir())) == 1
+        stream.push(50)
+        await asyncio.sleep(0.02)
+    await _await_finalize(rec)

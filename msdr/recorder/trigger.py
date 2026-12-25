@@ -186,7 +186,12 @@ class ActivityTrigger:
     async def _start_owned(self, now: float) -> None:
         # Recheck under the controller lock: manual recording and finalization
         # are owner-controlled states and must never be adopted implicitly.
-        if self.recorder.status().get("state") != "armed":
+        state = self.recorder.status().get("state")
+        if state == "finalizing":
+            # Usually our own previous event still merging. Stay enabled; the
+            # next observation after it finishes starts the new event.
+            return
+        if state != "armed":
             self.enabled = False
             return
         try:

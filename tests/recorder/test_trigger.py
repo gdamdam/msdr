@@ -124,3 +124,19 @@ def test_invalid_hysteresis_and_cap_are_rejected():
         ActivityTriggerConfig(frequency_hz=1, start_snr_db=4, stop_snr_db=4)
     with pytest.raises(ValueError, match="event_cap"):
         ActivityTriggerConfig(frequency_hz=1, event_cap=0)
+
+
+@pytest.mark.asyncio
+async def test_signal_during_finalize_does_not_disable_trigger():
+    recorder = FakeRecorder()
+    trigger = ActivityTrigger(
+        recorder, ActivityTriggerConfig(frequency_hz=1_000_000, max_recording_s=2)
+    )
+    await trigger.set_enabled(True)
+    await trigger.observe(1_000_000, 20, at=0)
+    await trigger.observe(1_000_000, 20, at=2)  # duration cap: now finalizing
+    await trigger.observe(1_000_000, 20, at=3)
+    assert recorder.state == "finalizing" and trigger.status()["enabled"] is True
+    recorder.state = "armed"
+    await trigger.observe(1_000_000, 20, at=4)
+    assert recorder.starts == 2
