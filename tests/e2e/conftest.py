@@ -98,7 +98,10 @@ def live_app(tmp_path: Path):
 
     async def _main() -> None:
         fake = FakeSDRconnect(port=0)
-        await fake.start()
+        # reuse_address on the first start too: Linux only lets a restart rebind a
+        # port in TIME_WAIT when the earlier socket also had it (same as
+        # tests/radio/test_sdrconnect.py). Safe with an ephemeral port.
+        await fake.start(reuse_address=True)
         settings = Settings(
             host="127.0.0.1",
             port=fake.port,
