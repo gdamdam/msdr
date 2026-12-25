@@ -2766,3 +2766,40 @@ async def test_lna_locked_tune_leaves_baseline_unchanged():
         await client.post("/api/tune/frequency", json={"hz": 1_090_000_000})
         assert adapter.state["lna_state"] == 4
         assert service._lna_baseline == 4
+
+
+async def test_foreign_host_rejected_for_api_and_ws():
+    # DNS rebinding: a public name pointing at 127.0.0.1, with no Origin on a GET.
+    async with running_app() as (app, client, adapter):
+        for host, status in (
+            ("evil.example:8765", 403),
+            ("localhost:8765", 200),
+            ("127.0.0.1:8765", 200),
+            ("[::1]:8765", 200),
+        ):
+            resp = await client.get("/api/settings", headers={"Host": host})
+            assert resp.status_code == status, host
+
+    settings = Settings(dwell_seconds=0.05, db_path=":memory:")
+    app = create_app(settings, adapter=FakeAdapter(), db=Database(":memory:"))
+    with TestClient(app) as client:
+        for path in ("/ws", "/ws/audio"):
+            with pytest.raises(WebSocketDisconnect):
+                with client.websocket_connect(path, headers={"Host": "evil.example"}):
+                    pass
+
+
+async def test_settings_patch_cannot_change_command_settings():
+    async with running_app() as (app, client, adapter):
+        for body in (
+            {"wifi": {"helper_command": ["/bin/sh"]}},
+            {"ble": {"helper_command": ["/bin/sh"]}},
+            {"iqscan_bin": "/bin/sh"},
+            {"nextpass_bin": "/bin/sh"},
+        ):
+            resp = await client.patch("/api/settings", json=body)
+            assert resp.status_code == 422, body
+        current = (await client.get("/api/settings")).json()
+        assert current["wifi"]["helper_command"] is None
+        echo = {key: current[key] for key in ("wifi", "ble", "iqscan_bin", "nextpass_bin")}
+        assert (await client.patch("/api/settings", json=echo)).status_code == 200

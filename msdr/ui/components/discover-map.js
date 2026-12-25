@@ -26,6 +26,8 @@ const trackBearing = (from, to) => {
   return (Math.atan2(Math.sin(delta) * Math.cos(b),
     Math.cos(a) * Math.sin(b) - Math.sin(a) * Math.cos(b) * Math.cos(delta)) / rad + 360) % 360;
 };
+// Row strings can come off the air; Leaflet parses a tooltip string as HTML.
+const escapeHtml = value => String(value).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const positioned = r => Number.isFinite(r.lat) && Number.isFinite(r.lon);
 const age = ts => Number.isFinite(ts) ? `${Math.max(0, Math.floor((Date.now() / 1000 - ts) / 60))} min ago` : "time unknown";
 
@@ -475,7 +477,7 @@ export class DiscoverMap extends LitElement {
           title: `${row.posKind} position: ${row.label}${row.stale ? " (stale)" : ""}`,
           alt: `${row.posKind} position: ${row.label}` });
         const fmt = (v, unit = "") => Number.isFinite(v) ? `${v.toFixed(unit === "°" ? 0 : 1)}${unit}` : "not received";
-        const lines = [`<strong>${row.uasIdText || row.uasIdHex || "Unknown UAS"}</strong> · ${row.posKind}`];
+        const lines = [`<strong>${escapeHtml(row.uasIdText || row.uasIdHex || "Unknown UAS")}</strong> · ${escapeHtml(row.posKind)}`];
         if (row.posKind === "drone") {
           lines.push(`Altitude: barometric ${fmt(row.altitudeBaroM, " m")} · geodetic ${fmt(row.altitudeGeoM, " m")}`);
           lines.push(`Speed ${fmt(row.speedHorizontalMs, " m/s")} · Heading ${fmt(row.headingDeg, "°")}`);
@@ -483,7 +485,7 @@ export class DiscoverMap extends LitElement {
         } else {
           lines.push(`Altitude: ${fmt(row.altitudeGeoM, " m")}`);
         }
-        lines.push(`Transport: ${row.transports.join(", ") || "unknown"}`);
+        lines.push(`Transport: ${escapeHtml(row.transports.join(", ") || "unknown")}`);
         lines.push(`Last report: ${rowAge(row)}${row.stale ? " · stale" : ""}`);
         lines.push(`<small>Reported claim, not a verified location</small>`);
         marker.bindTooltip(lines.join("<br>"), { direction: "top", offset: [0, -8], opacity: 1,

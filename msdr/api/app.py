@@ -6,6 +6,7 @@ The only module allowed to import fastapi/starlette/uvicorn in msdr.
 import asyncio
 import contextlib
 import dataclasses
+import ipaddress
 import platform
 import sqlite3
 import struct
@@ -147,6 +148,25 @@ def _origin_is_local(origin: str | None) -> bool:
     return urlsplit(origin).hostname in ("127.0.0.1", "localhost")
 
 
+# Names (not IP literals) a request's Host may carry. The server binds 127.0.0.1.
+_ALLOWED_HOSTNAMES = frozenset({"localhost"})
+
+
+def _host_is_allowed(host: str | None) -> bool:
+    """False for a Host that could be a DNS-rebinding page: same-origin GETs
+    carry no Origin, so a public name re-pointed at 127.0.0.1 could read the
+    API. An IP literal involves no DNS lookup, so it cannot be rebound.
+    """
+    try:
+        name = urlsplit(f"//{host or ''}").hostname
+        if name in _ALLOWED_HOSTNAMES:
+            return True
+        ipaddress.ip_address(name or "")
+    except ValueError:
+        return False
+    return True
+
+
 def create_app(
     settings: Settings,
     adapter: RadioAdapter | None = None,
@@ -238,6 +258,8 @@ def create_app(
         # handshake is checked separately below (this middleware doesn't run
         # for websocket scopes).
         is_api = request.url.path == "/api" or request.url.path.startswith("/api/")
+        if is_api and not _host_is_allowed(request.headers.get("host")):
+            return JSONResponse(status_code=403, content={"detail": "host not allowed"})
         if request.method != "GET" and is_api:
             if not _origin_is_local(request.headers.get("origin")):
                 return JSONResponse(status_code=403, content={"detail": "origin not allowed"})
@@ -2103,7 +2125,24 @@ def create_app(
 
     @app.patch("/api/settings")
     async def patch_settings(body: SettingsPatch, service: AppService = Depends(get_service)):
-        updated = await service.apply_settings(body.model_dump(exclude_unset=True))
+        patch = body.model_dump(exclude_unset=True)
+        # These are argv/executable settings with no UI: changing one over
+        # HTTP would be command execution. They stay editable in settings.json;
+        # echoing the current value is fine (the UI sends whole wifi/ble objects).
+        for group, key in (
+            (None, "iqscan_bin"),
+            (None, "nextpass_bin"),
+            ("wifi", "helper_command"),
+            ("ble", "helper_command"),
+        ):
+            sent = patch if group is None else patch.get(group) or {}
+            if key not in sent or (group is None and sent[key] is None):
+                continue
+            current = service.settings if group is None else getattr(service.settings, group)
+            if sent[key] != getattr(current, key):
+                name = key if group is None else f"{group}.{key}"
+                raise HTTPException(422, f"{name} can only be changed in settings.json")
+        updated = await service.apply_settings(patch)
         return updated.model_dump(mode="json")
 
     @app.get("/api/timezones")
@@ -2114,7 +2153,10 @@ def create_app(
 
     @app.websocket("/ws")
     async def ws(websocket: WebSocket):
-        if not _origin_is_local(websocket.headers.get("origin")):
+        if not (
+            _host_is_allowed(websocket.headers.get("host"))
+            and _origin_is_local(websocket.headers.get("origin"))
+        ):
             await websocket.close(code=1008)
             return
         service: AppService = websocket.app.state.service
@@ -2152,7 +2194,10 @@ def create_app(
     @app.websocket("/ws/audio")
     @app.websocket("/ws/live-audio")
     async def ws_audio(websocket: WebSocket):
-        if not _origin_is_local(websocket.headers.get("origin")):
+        if not (
+            _host_is_allowed(websocket.headers.get("host"))
+            and _origin_is_local(websocket.headers.get("origin"))
+        ):
             await websocket.close(code=1008)
             return
         service: AppService = websocket.app.state.service

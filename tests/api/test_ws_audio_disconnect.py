@@ -45,7 +45,7 @@ class _FakeRx:
 
 class _FakeWebSocket:
     def __init__(self, service):
-        self.headers: dict = {}
+        self.headers: dict = {"host": "127.0.0.1"}
         self.app = SimpleNamespace(state=SimpleNamespace(service=service))
         self.url = SimpleNamespace(path="/ws/audio")
         self.sent_json: list = []

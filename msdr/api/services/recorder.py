@@ -30,6 +30,10 @@ logger = logging.getLogger(__name__)
 
 
 _RECORDER_TICK_INTERVAL_S = 1.0
+# Folders under the recordings root that are not IQ recordings: `wifi/` holds
+# packet-capture sessions (msdr/wifi/sessions.py), listed in Review's Wi-Fi
+# sessions panel.
+_RESERVED_DIRS = frozenset({"wifi"})
 
 
 class RecorderServiceMixin:
@@ -343,7 +347,8 @@ class RecorderServiceMixin:
         decoder_call_wav_path/decoder_image_path above."""
         root = self._recordings_root().resolve()
         candidate = (root / name).resolve()
-        if candidate.parent != root:
+        # casefold: macOS volumes are case-insensitive, so "WIFI" is wifi/.
+        if candidate.parent != root or candidate.name.casefold() in _RESERVED_DIRS:
             raise HTTPException(404, "recording not found") from None
         if not candidate.is_dir():
             raise HTTPException(404, "recording not found")
@@ -437,9 +442,7 @@ class RecorderServiceMixin:
         if not root.is_dir():
             return []
         try:
-            # `wifi/` holds packet-capture sessions (msdr/wifi/sessions.py), listed in
-            # Review's Wi-Fi sessions panel; it is not an IQ recording.
-            dirs = sorted(d for d in root.iterdir() if d.is_dir() and d.name != "wifi")
+            dirs = sorted(d for d in root.iterdir() if d.is_dir() and d.name not in _RESERVED_DIRS)
         except OSError as exc:
             # An unreadable recordings folder (external volume denied to this
             # process) is an explicit unavailable outcome, not an empty list.

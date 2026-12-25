@@ -632,6 +632,11 @@ class WifiServiceMixin:
         if self.wifi.channel is None:
             raise HTTPException(409, "start receiving before recording a session")
         devices = await self.wifi.devices()
+        # Another start, or a receiver stop, may have run during that await.
+        if self._wifi_session is not None:
+            raise HTTPException(409, "a wifi session is already recording")
+        if self.wifi.channel is None:
+            raise HTTPException(409, "start receiving before recording a session")
         session = self.wifi_sessions.new_session(
             channel=self.wifi.channel,
             receiver_id=self._wifi_receiver_id(devices),

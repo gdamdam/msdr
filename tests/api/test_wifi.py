@@ -703,3 +703,12 @@ async def test_sensing_route_off_then_on_after_setting_source():
         assert body["breathing_status"] == "needs dense source"
         bad = await client.patch("/api/settings", json={"wifi": {"sensing_source": "nope"}})
         assert bad.status_code in (400, 422)
+
+
+async def test_concurrent_session_starts_create_one_session():
+    async with running_app(settings=_wifi_settings()) as (app, client, adapter):
+        await client.post("/api/wifi/start", json={"channel": 6})
+        first, second = await asyncio.gather(
+            client.post("/api/wifi/sessions/start"), client.post("/api/wifi/sessions/start")
+        )
+        assert sorted((first.status_code, second.status_code)) == [200, 409]

@@ -330,3 +330,12 @@ async def test_recordings_list_skips_wifi_packet_sessions(tmp_path):
     async with running_app(tmp_path) as (app, client):
         names = {r["name"] for r in (await client.get("/api/recordings")).json()}
         assert names == {"good"}
+
+
+async def test_recordings_delete_refuses_the_wifi_sessions_folder(tmp_path):
+    session = tmp_path / "recordings" / "wifi" / "1790963148-77ef086d"
+    session.mkdir(parents=True)
+    async with running_app(tmp_path) as (app, client):
+        for name in ("wifi", "WIFI"):
+            assert (await client.delete(f"/api/recordings/{name}")).status_code == 404
+        assert session.is_dir()
