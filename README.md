@@ -142,6 +142,8 @@ Runs from source with no build step. One Python process: a `RadioAdapter` bounda
 
 msdr is a free, non-commercial project, built out of love for radio over many, many hours. I use AI coding tools to write it. I decide what goes in, and I test it on my own RSPdx-R2. Not everything can be checked on the air: decoders tested only on synthetic signals are marked that way, and [decoder scope and evidence](docs/decoder-expansion.md) says what has been tested and how.
 
+Development started in September 2026 in a private repository; the public history begins with the first release candidate.
+
 ## Credits and license
 
 msdr's original code is licensed under [GPL-3.0-only](LICENSE). Third-party code, models and data keep their own terms; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
