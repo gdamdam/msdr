@@ -1,6 +1,6 @@
 <h1 align="center">msdr</h1>
 
-<p align="center"><strong>Signal discovery, decoding and listening tools for SDRconnect.</strong> </p>
+<p align="center"><strong>Find out what that signal is.</strong><br>Discovery, decoding and logging for SDRconnect.</p>
 
 <p align="center">
   <a href="https://github.com/gdamdam/msdr/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/gdamdam/msdr/actions/workflows/ci.yml/badge.svg"></a>
@@ -10,20 +10,17 @@
 
 ![msdr Listen workspace: live FM-band survey, AIS decode and favourites](docs/img/msdr.png)
 
-msdr is a companion to SDRconnect: it connects over SDRconnect's WebSocket API and adds signal discovery, decoding and logging. It runs from source with no build step.
+You are looking at a waterfall full of signals. What are they? msdr sits beside SDRconnect, helps you work that out, and shows you how it knows.
 
-- **Discover and decode** signals, match them against imported station catalogs, and track satellite passes
-- **Keep a journal** of what you hear, and save receiver setups to return to
-- **Watch Wi-Fi, BLE and drone Remote ID** passively. This uses a separate adapter, not the SDR, and needs [optional software](#optional-software)
+- **Every label shows its source.** A DSP measurement, a decoded payload, a schedule, a band allocation or your own note: you can always tell which. A schedule match is a hint, not proof of reception.
+- **The start of the burst is already on disk.** Arm the recorder and it keeps the last few minutes of raw IQ, so pressing record reaches back in time. Channel watch can do it for you when a frequency wakes up.
+- **Quiet is not the same as never scanned.** Band scans report what they found and which parts of the range they really covered.
+- **It helps explain a decode that fails.** Test a signal and msdr checks the reception too: overload, lost samples, a weak or off-frequency signal, a strong neighbour. It can name a digital voice system from its frame sync, even without `dsd-fme`.
+- **You can hand someone the evidence.** Export a saved signal as a ZIP with its observations, decodes, decoder versions, notes and a short IQ clip when a recording exists.
 
-What to expect:
+It also follows aircraft, ships and radiosondes on a map, predicts satellite passes, keeps a journal of what you hear, and listens to [Wi-Fi](docs/wifi.md), [BLE](docs/ble.md) and [drone Remote ID](docs/remote-id.md) through a separate adapter.
 
-- Every label shows where it came from: a DSP measurement, a decoded payload, a schedule, a band allocation or your own note.
-- A schedule or band-plan match is a hint, not proof of reception.
-- Signal levels are relative, not calibrated.
-- msdr never transmits.
-
-Tested on macOS with SDRconnect 1.0.10 and an RSPdx-R2.
+msdr never transmits. Signal levels are relative, not calibrated. Tested on macOS with SDRconnect 1.0.10 and an RSPdx-R2.
 
 ## Quick start
 
@@ -45,7 +42,14 @@ Tested on macOS with SDRconnect 1.0.10 and an RSPdx-R2.
 
 ### Optional software
 
-msdr runs with SDRconnect alone. Each item below only switches on the feature named; the app shows it as *missing*, with an install hint, until it is found. Command-line tools are looked up on `PATH` and in `~/.local/bin`.
+msdr runs with SDRconnect alone. These decoders are built in: LoRa (Meshtastic and MeshCore headers), ADS-B / Mode S, ACARS, AIS, RS41 radiosondes, digital voice system identification (frame sync only, synthetic-validated), Orbcomm satellite downlinks (synthetic-validated only), DSC, WEFAX, SSTV, NAVTEX, RTTY, PSK31, HF ALE, WWV/WWVB/DCF77/MSF/JJY/CHU time codes, End-of-Train, VOR and ILS.
+
+Other decoders and features use a separate tool or adapter. Until it is found, the app shows the feature as *missing*, with an install hint.
+
+<details>
+<summary><strong>What to install for DMR/P25, POCSAG, APRS, FT8, ISM sensors, Wi-Fi, BLE and more</strong></summary>
+
+Command-line tools are looked up on `PATH` and in `~/.local/bin`.
 
 | For | Install |
 |---|---|
@@ -63,30 +67,14 @@ msdr runs with SDRconnect alone. Each item below only switches on the feature na
 | IQ recording analysis | [iqscan](https://github.com/gdamdam/iqscan): `pip install git+https://github.com/gdamdam/iqscan` |
 | JS8Call, Winlink, FreeDATA messages | The JS8Call, Pat or FreeDATA application, running (Setup → Integrations) |
 
-Built in, nothing to install: LoRa (Meshtastic and MeshCore headers), ADS-B / Mode S, ACARS, AIS, RS41 radiosondes, digital voice system identification (frame sync only, synthetic-validated), Orbcomm satellite downlinks (synthetic-validated only), DSC, WEFAX, SSTV, NAVTEX, RTTY, PSK31, HF ALE, WWV/WWVB/DCF77/MSF/JJY/CHU time codes, End-of-Train, VOR and ILS.
+</details>
 
-## Features
+## What you can do with it
 
-msdr is organised into nine workspaces.
-
-| Workspace | What it does |
-|---|---|
-| **Listen** | Live survey beside the Listen panel (recent, favourites, nearby, suggestions, channel watch, log), decode deck, IQ recording, antenna and mode locks. |
-| **Discover** | Live survey, Discovery inbox, saved signals and decodes, Wi-Fi, BLE, Remote ID, Timeline, watch rules and NCDXF/NDB beacons. |
-| **Map** | Aircraft, vessels, radiosondes, APRS and DSC traffic with a position. |
-| **Band scans** | The list of range scans with each report: coverage, findings, session comparisons and exports. |
-| **Review** | Recordings, replay, Scope, messages and observations. |
-| **Satellites** | Pass predictions, sky tracks and Doppler tracking. |
-| **Library** | Memories, profiles, notes, tags, lists, favourites, recordings and tune history. |
-| **Catalog** | Imported station schedules and reference directories: search, on-air first, sort by frequency, time, name or distance, tune. |
-| **Allocations** | The US Table of Frequency Allocations as a zoomable chart and list. |
-
-A few things that are less common elsewhere:
-
-- Channel watch follows a list of frequencies and captures activity with a pre-roll IQ recorder, so the start of a burst is on disk before you press record.
-- Band scans keep a report of what was found and what was actually covered, so a quiet frequency and an unscanned one are not confused.
-- Any saved signal can be exported as an evidence ZIP: observations, claims, decoder versions, notes and a short IQ clip when one exists.
-- Testing a signal names the digital voice system from its frame sync, even without `dsd-fme`, and reports what the span itself showed: overload, lost samples, a weak or off-frequency signal, a strong neighbour.
+- **Explore a band.** Run a live survey or a range scan, then work through what turned up in the Discovery inbox.
+- **Decode it.** Run decoders on the live channel, across the band, or on a recording you replay later.
+- **Look it up.** Check a frequency against imported station schedules, reference catalogs and the US allocation table.
+- **Come back to it.** Save signals with notes, tags and receiver setups, and find them again later.
 
 The [user guide](docs/user-guide.md) covers every workspace in detail.
 
@@ -148,11 +136,11 @@ python3 -m venv .venv
 .venv/bin/pytest -q -W error && .venv/bin/ruff check msdr tests scripts
 ```
 
-One Python process: a `RadioAdapter` boundary to the receiver, SQLite storage with numbered migrations, a FastAPI backend and a no-build Lit UI. See [Architecture](docs/architecture.md).
+Runs from source with no build step. One Python process: a `RadioAdapter` boundary to the receiver, SQLite storage with numbered migrations, a FastAPI backend and a Lit UI. See [Architecture](docs/architecture.md).
 
 ## How it's built
 
-msdr is a free, non-commercial project, built out of love for radio. It was developed with AI coding tools; every change was designed, reviewed and tested by a human, on real hardware (RSPdx-R2).
+msdr is a free, non-commercial project, built out of love for radio over many, many hours. I use AI coding tools to write it. I decide what goes in, and I test it on my own RSPdx-R2. Not everything can be checked on the air: decoders tested only on synthetic signals are marked that way, and [decoder scope and evidence](docs/decoder-expansion.md) says what has been tested and how.
 
 ## Credits and license
 
