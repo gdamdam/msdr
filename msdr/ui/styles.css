@@ -3301,8 +3301,8 @@ band-scan-inbox .band-scan-observation time { grid-column: 1 / -1; color: var(--
 .receiver-quick-dwell input { width: 55px; text-align: center; }
 .receiver-quick-dwell button { min-width: 24px; padding: 3px; }
 
-/* Primary workspace selection is a bold outlined tab; Discover subviews are
-   quiet underlined tabs so the two navigation levels read distinctly. */
+/* Primary workspace selection is a bold outlined tab; Discover subviews use the
+   shared boxed tabs in regular weight so the two navigation levels read distinctly. */
 .workspace-switch { gap: 5px; padding: 6px 5px 0; }
 .workspace-tab {
   border: 1px solid transparent; border-bottom: 2px solid transparent;

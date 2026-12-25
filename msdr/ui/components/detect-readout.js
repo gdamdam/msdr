@@ -156,8 +156,9 @@ export class DetectReadout extends LitElement {
    * inside it was invalid HTML and made Details also open the frequency editor. */
   _setAllocation(value) {
     this._allocation = value;
+    // Wrapped: a bare `detail: undefined` (still looking up) arrives as null (failed).
     this.dispatchEvent?.(new CustomEvent("allocation-change", {
-      detail: value, bubbles: true, composed: true,
+      detail: { data: value }, bubbles: true, composed: true,
     }));
   }
 

@@ -604,7 +604,6 @@ export class SurveyView extends LitElement {
   }
 
   _startBandScanDwellHold(event, direction) {
-    if (this._bsDurationPreset !== "custom") return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     this._stopBandScanDwellHold();
@@ -622,8 +621,13 @@ export class SurveyView extends LitElement {
     const scan = this._bandScan?.current;
     const active = scan && ["running", "paused"].includes(scan.state);
     const progress = scan ? `${scan.completed_count} / ${scan.total}` : "";
-    return html`<details class="survey-band-scan" ?open=${!!active}
-      @toggle=${event => { if (active) event.currentTarget.open = true; }}>
+    // Held open while a scan runs; afterwards it stays as it was, so stopping a
+    // scan doesn't hide the form needed to start the next one.
+    return html`<details class="survey-band-scan" ?open=${!!active || !!this._bandScanOpen}
+      @toggle=${event => {
+        if (active) event.currentTarget.open = true;
+        this._bandScanOpen = event.currentTarget.open;
+      }}>
 
       <summary @click=${event => { if (active) event.preventDefault(); }}>Band scan <span class="dim">${scan ? `${scan.state} ${progress}` : "configure a frequency range"}</span></summary>
       <div class="survey-band-scan-controls">

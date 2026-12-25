@@ -26,13 +26,13 @@ The panel at the top has three rows.
 **Readout row**
 - Frequency with fine-tune ±, and the step control.
 - S-meter with SNR/PWR.
-- Band plan, allocation pill, and **Details** / **Open chart** / ⓘ.
+- Band plan, **§** (band allocation details), **Open chart** and ⓘ.
 
 **Settings row**
 - **RECEIVER:** Ant + lock, LNA (shows the state index 0–59, not dB), Profile, Mode, Bandwidth + lock, and AGC/NR/SQL (click a chip for its on/off switch and level).
-- **OPERATIONS:** the recorder, **▶ Band scan · range** and **Channel scan**. The scan controls open below the strip.
+- **OPERATIONS:** the recorder and **Channel scan**, whose controls open below the strip.
 
-Click the allocation pill to open the band's details in a popover; the ✎ button edits the frequency instead.
+Click the **§** button to open the band's details in a popover. To type a frequency, double-click the digits or press **F**.
 
 ## Finding signals
 
@@ -56,7 +56,7 @@ For an FSK signal the survey also looks for the frame sync of a digital voice sy
 
 Sweep a frequency range span by span and keep everything found.
 
-1. Press **▶ Band scan · range** in the instrument panel. It opens the Band scan form in **Discover → Live survey**, where you choose the range, span, dwell time, overlap and peak sensitivity, then start. You can pause, resume or stop; a running scan is stopped from the owner lamp's **STOP**.
+1. In **Discover → Live survey**, open **Band scan**. Choose the range, span, dwell time, overlap and peak sensitivity, then start. You can pause, resume or stop; a running scan is stopped from the owner lamp's **STOP**.
 2. Open **BAND SCANS**: the **Scans** list sits at the top, and picking a scan opens its report below. A report shows what was found, the stitched spectrum, and which parts of the range were covered.
 3. To compare, open a completed session and pick an earlier one for the same range. The comparison lists **new**, **disappeared** and **changed** signals.
 

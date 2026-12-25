@@ -943,7 +943,7 @@ export class InstrumentPanel extends LitElement {
                   .jurisdiction=${this.jurisdiction ?? "US"}
                   .hz=${props.device_vfo_frequency ?? null} .mode=${props.demodulator ?? null}
                   .bw=${props.filter_bandwidth ?? null} .enabled=${connected && complete}
-                  @allocation-change=${(ev) => { this._allocation = ev.detail; }}
+                  @allocation-change=${(ev) => { this._allocation = ev.detail.data; }}
                 ></detect-readout>
                 <button type="button" class="seg-info-button"
                   aria-label=${this.frequencyDetailsOpen ? "Close current frequency details" : "Show current frequency details"}

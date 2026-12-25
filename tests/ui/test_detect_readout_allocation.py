@@ -208,7 +208,7 @@ const html = (strings, ...values) => strings.map((s, i) => s + (i < values.lengt
 const flat = (v) => Array.isArray(v) ? v.map(flat).join('') : (v == null ? '' : String(v));
 const api = { allocationLookup: async () => ({ status: 'ok', lo_hz: 1, hi_hz: 2 }), identifyLive: async () => ({ candidates: [] }) };
 const DetectReadout = vm.runInNewContext(src + '\nDetectReadout', {
-  LitElement: class {}, html, customElements: { define() {} }, CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
+  LitElement: class {}, html, customElements: { define() {} }, CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail ?? null; } },
   api, console, setTimeout, clearTimeout,
   supplementalHintsNotice: () => null, bandCategoryLabel: (c) => c,
 });
@@ -222,7 +222,13 @@ view._reqSeq = 0; view._allocSeq = 0; view._timer = null; view._allocation = und
 await view._lookupAllocation();
 assert.equal(events.length, 1);
 assert.equal(events[0].type, 'allocation-change');
-assert.deepEqual(events[0].detail, { status: 'ok', lo_hz: 1, hi_hz: 2 });
+assert.deepEqual(events[0].detail.data, { status: 'ok', lo_hz: 1, hi_hz: 2 });
+// A pending lookup must stay distinct from a failed one (browsers turn a bare
+// undefined detail into null).
+view._setAllocation(undefined);
+assert.equal(events[1].detail.data, undefined);
+view._setAllocation(null);
+assert.equal(events[2].detail.data, null);
 
 const out = view.render();
 assert.ok(out.includes('frequency-context-strip'), 'renders the strip');

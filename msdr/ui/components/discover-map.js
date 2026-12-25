@@ -353,6 +353,10 @@ export class DiscoverMap extends LitElement {
       link.href = external.url;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
+      // A press focuses the link and (through Leaflet) the map, and either can
+      // scroll the page under the pointer so the click never lands. Keyboard focus
+      // still works.
+      link.addEventListener("mousedown", event => { event.preventDefault(); event.stopPropagation(); });
       link.addEventListener("click", event => event.stopPropagation());
       content.append(link);
     }
